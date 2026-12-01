@@ -92,6 +92,17 @@ export function annualMonthlyEquivalent(plan) {
   return Math.round((plan.annual / 12) * 100) / 100;
 }
 
+// Mois commencés (blocs de 30 jours) entre aujourd'hui et la date de l'événement (dates ISO aaaa-mm-jj), 0 si la date est passée ou invalide.
+export function monthsUntilEvent(eventDate, today = new Date().toISOString().slice(0, 10)) {
+  const days = (Date.parse(eventDate) - Date.parse(today)) / 86400000;
+  return days > 0 ? Math.ceil(days / 30) : 0;
+}
+
+// Paiement unique « jusqu'à mon événement » : chaque mois restant au tarif mensuel de l'annuel, arrondi au centime.
+export function eventPassPrice(plan, months) {
+  return Math.round((months * plan.annual / 12) * 100) / 100;
+}
+
 // Économie du paiement annuel par rapport à 12 mensualités, en % entier (0 si gratuit).
 export function annualSavingPercent(plan) {
   if (!plan.monthly) return 0;

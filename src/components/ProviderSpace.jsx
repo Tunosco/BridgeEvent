@@ -5,12 +5,11 @@ import ProviderProfile from './ProviderProfile';
 import ProviderPublicProfile from './ProviderPublicProfile';
 import ProviderReviews from './ProviderReviews';
 import ProviderTabPage from './ProviderTabPage';
-import SubscriptionPlans from './SubscriptionPlans';
 import WorkspaceShell from './WorkspaceShell';
 import Messaging from './Messaging';
 import { useTranslation } from '../lib/i18n';
 
-export default function ProviderSpace({ user, section, onNavigateSection, isAuthenticated, onAuth, onBack, onFindProviders, onContact, language = 'fr' }) {
+export default function ProviderSpace({ user, section, onNavigateSection, isAuthenticated, onAuth, onBack, onFindProviders, language = 'fr' }) {
   const { language: currentLanguage } = useTranslation();
   const copy = language === 'en'
     ? { restricted: 'Restricted access', title: 'Provider space', description: 'Sign in with a provider account or create an account to access your profile and services.', login: 'Sign in', signup: 'Create an account', back: 'Back to home' }
@@ -55,7 +54,6 @@ export default function ProviderSpace({ user, section, onNavigateSection, isAuth
         {section === 'preview' && <ProviderPublicProfile />}
         {section === 'messages' && <Messaging user={user} />}
         {section === 'reviews' && <ProviderReviews />}
-        {section === 'subscriptions' && <SubscriptionPlans initialAudience="provider" onContact={onContact} />}
       </WorkspaceShell>
     </main>
   );
