@@ -15,7 +15,7 @@ const formatPrice = (value, locale) => value.toLocaleString(locale, {
 export default function SubscriptionPlans({ initialAudience = 'client', showAudienceSwitch = false, withEvents = false, onContact }) {
   const { translateText, locale } = useTranslation();
   const [audience, setAudience] = useState(initialAudience);
-  const [billing, setBilling] = useState('annual');
+  const [billing, setBilling] = useState('event');
   const [customDate, setCustomDate] = useState('');
   const [upcomingEvents, setUpcomingEvents] = useState([]);
   const [endChoice, setEndChoice] = useState('custom');
@@ -36,7 +36,7 @@ export default function SubscriptionPlans({ initialAudience = 'client', showAudi
       .then((events) => {
         if (!active || !Array.isArray(events)) return;
         const upcoming = events
-          .map((event) => ({ id: event.id, titre: event.titre, date: /^d{4}-d{2}-d{2}/.exec(event.dateEvenement || '')?.[0] }))
+          .map((event) => ({ id: event.id, titre: event.titre, date: /^\d{4}-\d{2}-\d{2}/.exec(event.dateEvenement || '')?.[0] }))
           .filter((event) => event.date && event.date >= tomorrow)
           .sort((a, b) => a.date.localeCompare(b.date));
         setUpcomingEvents(upcoming);
