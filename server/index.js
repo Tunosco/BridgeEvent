@@ -1223,6 +1223,17 @@ app.post('/api/me/auth/password', authUser, async (request, response) => {
   }
 });
 
+app.post('/api/me/auth/verify-password', authUser, async (request, response) => {
+  const user = await db.prepare('SELECT id, email, mot_de_passe_hash, supabase_auth_id FROM utilisateur WHERE id = ?').get(request.userId);
+  try {
+    const client = await reauthenticateAccount(user, request.body.currentPassword);
+    if (client) await client.auth.signOut({ scope: 'local' });
+    response.json({ verified: true });
+  } catch (error) {
+    response.status(401).json({ error: error.message || 'Impossible de confirmer votre identité.' });
+  }
+});
+
 app.post('/api/me/sessions/sign-out-others', authUser, async (request, response) => {
   const user = await db.prepare('SELECT id, email, mot_de_passe_hash, supabase_auth_id FROM utilisateur WHERE id = ?').get(request.userId);
   try {
@@ -1474,7 +1485,13 @@ app.delete('/api/me', authUser, async (request, response) => {
   if (request.body.confirmation !== 'SUPPRIMER') {
     return response.status(400).json({ error: 'Saisissez SUPPRIMER pour confirmer la suppression du compte.' });
   }
-  const linkedUser = await db.prepare('SELECT supabase_auth_id, email FROM utilisateur WHERE id = ?').get(request.userId);
+  const linkedUser = await db.prepare('SELECT id, email, mot_de_passe_hash, supabase_auth_id FROM utilisateur WHERE id = ?').get(request.userId);
+  try {
+    const client = await reauthenticateAccount(linkedUser, request.body.password);
+    if (client) await client.auth.signOut({ scope: 'local' });
+  } catch (error) {
+    return response.status(401).json({ error: error.message || 'Impossible de confirmer votre identité.' });
+  }
   const preferenceUserId = await ensureUserPreferences(request.userId);
   const preferences = await db.prepare('SELECT newsletter_subscribed FROM user_preferences WHERE user_id = ?')
     .get(preferenceUserId);

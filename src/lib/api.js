@@ -92,8 +92,8 @@ export function updateCurrentUser(payload) {
   return request('/me', { method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload) });
 }
 
-export function deleteCurrentUser(confirmation) {
-  return request('/me', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ confirmation }) });
+export function deleteCurrentUser(password) {
+  return request('/me', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ password, confirmation: 'SUPPRIMER' }) });
 }
 
 export function getAccountSettings() {
@@ -114,6 +114,10 @@ export function changeAccountEmail(email, currentPassword) {
 
 export function changeAccountPassword(currentPassword, newPassword) {
   return request('/me/auth/password', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ currentPassword, newPassword }) });
+}
+
+export function verifyAccountPassword(currentPassword) {
+  return request('/me/auth/verify-password', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ currentPassword }) });
 }
 
 export function signOutOtherSessions(currentPassword) {

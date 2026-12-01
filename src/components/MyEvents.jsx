@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ProviderFinder from './ProviderFinder';
 import WorkspaceShell, { Icon } from './WorkspaceShell';
 import { createEvent, generateEventDraft, getEventTypes, getMyEvents, updateEvent, updateEventProviders } from '../lib/api';
@@ -111,6 +111,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
   const [eventDraftError, setEventDraftError] = useState('');
   const [eventDraftReady, setEventDraftReady] = useState(false);
   const [eventForm, setEventForm] = useState(eventFormDefaults);
+  const [eventFormTouched, setEventFormTouched] = useState(false);
   const [secondaryLocationDraft, setSecondaryLocationDraft] = useState('');
   const [formError, setFormError] = useState('');
   const [savingEvent, setSavingEvent] = useState(false);
@@ -123,6 +124,14 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
     return new Date(today.getFullYear(), today.getMonth(), 1);
   });
   const [selectedDateKey, setSelectedDateKey] = useState(() => dateKey(new Date()));
+  const closeEventFormRef = useRef(null);
+  closeEventFormRef.current = () => {
+    if (savingEvent || generatingEventDraft) return;
+    if (eventFormTouched && !window.confirm(translateText('Votre brouillon ne sera pas enregistré. Voulez-vous vraiment quitter ce formulaire ?'))) return;
+    setShowCreateForm(false);
+    setEditingEvent(null);
+    onEventFormClosed?.();
+  };
 
   useEffect(() => {
     setView(section);
@@ -177,10 +186,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
     document.body.style.overflow = 'hidden';
     const handleEscape = (event) => {
       if (event.key !== 'Escape') return;
-      if (showCreateForm && !savingEvent && !generatingEventDraft) {
-        setShowCreateForm(false);
-        setEditingEvent(null);
-      }
+      if (showCreateForm) closeEventFormRef.current?.();
       if (managingEvent && !savingProviders) setManagingEvent(null);
     };
     document.addEventListener('keydown', handleEscape);
@@ -262,6 +268,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
   };
   const updateEventForm = (event) => {
     const { name, value } = event.target;
+    setEventFormTouched(true);
     setEventForm((current) => {
       const nextForm = { ...current, [name]: value };
       if (name === 'dateDebut' && (!current.dateFin || current.dateFin < value)) nextForm.dateFin = value;
@@ -271,10 +278,12 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
   const addSecondaryLocation = () => {
     const location = secondaryLocationDraft.trim();
     if (!location) return;
+    setEventFormTouched(true);
     setEventForm((current) => ({ ...current, lieuxSecondaires: [...current.lieuxSecondaires, location] }));
     setSecondaryLocationDraft('');
   };
   const removeSecondaryLocation = (indexToRemove) => {
+    setEventFormTouched(true);
     setEventForm((current) => ({
       ...current,
       lieuxSecondaires: current.lieuxSecondaires.filter((_, index) => index !== indexToRemove),
@@ -288,6 +297,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
   const openCreateForm = useCallback((eventDate = '') => {
     setEditingEvent(null);
     setEventForm({ ...eventFormDefaults, dateDebut: eventDate, dateFin: eventDate, lieuxSecondaires: [] });
+    setEventFormTouched(false);
     setSecondaryLocationDraft('');
     setCreateMethod('manual');
     setAiEventDescription('');
@@ -303,6 +313,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
   }, [openCreateInitially, onCreateInitiallyHandled, openCreateForm]);
   const openEditForm = (event) => {
     setEditingEvent(event);
+    setEventFormTouched(false);
     setCreateMethod('manual');
     setEventDraftReady(false);
     setEventForm({
@@ -381,6 +392,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
       if (editingEvent) await updateEvent(editingEvent.id, payload);
       else await createEvent(payload);
       setEventForm({ ...eventFormDefaults, lieuxSecondaires: [] });
+      setEventFormTouched(false);
       setSecondaryLocationDraft('');
       setShowCreateForm(false);
       setEditingEvent(null);
@@ -640,11 +652,11 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
           </section>
           )}
       </WorkspaceShell>
-      {showCreateForm && <div className="event-form-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingEvent && !generatingEventDraft) { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); } }}>
+      {showCreateForm && <div className="event-form-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEventFormRef.current?.(); }}>
         <section className="event-form-dialog" role="dialog" aria-modal="true" aria-labelledby="create-event-title">
           <div className="event-form-heading">
             <div><span className="kicker">{translateText('Votre projet')}</span><h2 id="create-event-title">{translateText(editingEvent ? 'Modifier l’événement' : 'Créer un événement')}</h2></div>
-            <button className="event-form-close" type="button" aria-label={translateText('Fermer')} title={translateText('Fermer')} disabled={savingEvent || generatingEventDraft} onClick={() => { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); }}>×</button>
+            <button className="event-form-close" type="button" aria-label={translateText('Fermer')} title={translateText('Fermer')} disabled={savingEvent || generatingEventDraft} onClick={() => closeEventFormRef.current?.()}>×</button>
           </div>
           <form className="event-creation-form" onSubmit={handleSaveEvent}>
             {!editingEvent && <div className="event-creation-tabs" role="tablist" aria-label={translateText('Mode de création')}>
@@ -657,11 +669,14 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
                 <textarea
                   id="event-ai-description"
                   value={aiEventDescription}
-                  onChange={(event) => setAiEventDescription(event.target.value)}
                   rows="6"
                   maxLength="3000"
                   placeholder={translateText('Ex. Je prépare un anniversaire en plein air à Nice pour 40 personnes en juin, avec un budget de 2 500 €.')}
                   required
+                  onChange={(event) => {
+                    setAiEventDescription(event.target.value);
+                    setEventFormTouched(true);
+                  }}
                 />
                 <p className="event-ai-privacy">{translateText('Votre description sera envoyée au fournisseur IA pour générer le brouillon. Évitez les noms, e-mails, numéros de téléphone et autres données personnelles.')}</p>
                 {eventDraftError && <p className="event-form-error" role="alert">{translateText(eventDraftError)}</p>}
@@ -687,7 +702,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
             <div className="secondary-location-field">
               <label htmlFor="secondary-location">{translateText('Emplacements secondaires (facultatif)')}</label>
               <div className="secondary-location-add">
-                <input id="secondary-location" value={secondaryLocationDraft} onChange={(event) => setSecondaryLocationDraft(event.target.value)} maxLength="180" placeholder={translateText('Ajouter un autre lieu')} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addSecondaryLocation(); } }} />
+                <input id="secondary-location" value={secondaryLocationDraft} onChange={(event) => { setSecondaryLocationDraft(event.target.value); setEventFormTouched(true); }} maxLength="180" placeholder={translateText('Ajouter un autre lieu')} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addSecondaryLocation(); } }} />
                 <button className="button secondary-location-add-button" type="button" disabled={!secondaryLocationDraft.trim()} onClick={addSecondaryLocation}>{translateText('Ajouter')}</button>
               </div>
               {eventForm.lieuxSecondaires.length > 0 && <ul className="secondary-location-list">
@@ -704,13 +719,16 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
               <ProviderFinder
                 selectionMode
                 selectedIds={eventForm.prestatairesIds}
-                onSelectionChange={(prestatairesIds) => setEventForm((current) => ({ ...current, prestatairesIds }))}
+                onSelectionChange={(prestatairesIds) => {
+                  setEventFormTouched(true);
+                  setEventForm((current) => ({ ...current, prestatairesIds }));
+                }}
                 isAuthenticated
               />
             </section>
             {formError && <p className="event-form-error" role="alert">{translateText(formError)}</p>}
             <div className="event-form-actions">
-              <button className="event-form-cancel" type="button" disabled={savingEvent || generatingEventDraft} onClick={() => { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); }}>{translateText('Annuler')}</button>
+              <button className="event-form-cancel" type="button" disabled={savingEvent || generatingEventDraft} onClick={() => closeEventFormRef.current?.()}>{translateText('Annuler')}</button>
               <button className="button button-primary" type="submit" disabled={savingEvent || eventTypes.length === 0}>{translateText(savingEvent ? 'Enregistrement…' : editingEvent ? 'Enregistrer les modifications' : 'Enregistrer l’événement')}</button>
             </div>
               </div>

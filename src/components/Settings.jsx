@@ -8,12 +8,11 @@ import {
   saveAccountSettings,
   signOutOtherSessions,
   updateNewsletterSubscription,
+  verifyAccountPassword,
 } from '../lib/api';
 
 const sections = [
-  { id: 'account', label: 'Compte' },
   { id: 'security', label: 'Connexion et sécurité' },
-  { id: 'visibility', label: 'Visibilité' },
   { id: 'privacy', label: 'Confidentialité des données' },
   { id: 'notifications', label: 'Notifications' },
 ];
@@ -47,19 +46,22 @@ function Notice({ message, error = false }) {
 }
 
 export default function Settings({ user, onDeleted, onUserUpdated, onManageCookies }) {
-  const [activeSection, setActiveSection] = useState('account');
+  const [activeSection, setActiveSection] = useState('security');
   const [profile, setProfile] = useState({ prenom: '', nom: '', ville: '' });
   const [provider, setProvider] = useState({ zones: '', categoriePrincipaleId: '' });
   const [preferences, setPreferences] = useState(initialPreferences);
-  const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState({});
   const [emailForm, setEmailForm] = useState({ email: '', currentPassword: '' });
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [otherSessionsPassword, setOtherSessionsPassword] = useState('');
-  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [otherSessionsOpen, setOtherSessionsOpen] = useState(false);
+  const [otherSessionsBusy, setOtherSessionsBusy] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteStep, setDeleteStep] = useState('password');
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [newsletterBusy, setNewsletterBusy] = useState(false);
   const isProvider = user?.typeUtilisateur === 'prestataire';
 
@@ -78,7 +80,6 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
           zones: result.provider?.zonesIntervention || '',
           categoriePrincipaleId: result.provider?.categoriePrincipaleId ? String(result.provider.categoriePrincipaleId) : '',
         });
-        setCategories(result.categories || []);
         setPreferences(Object.fromEntries(
           Object.keys(initialPreferences).map((key) => [key, Boolean(result.preferences?.[key])]),
         ));
@@ -176,12 +177,16 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
   const handleOtherSessions = async (event) => {
     event.preventDefault();
     setFeedback({});
+    setOtherSessionsBusy(true);
     try {
       await signOutOtherSessions(otherSessionsPassword);
       setOtherSessionsPassword('');
+      setOtherSessionsOpen(false);
       setFeedback({ sessions: { message: 'Les autres sessions ont été fermées.' } });
     } catch (error) {
       setFeedback({ sessions: { error: true, message: error.message } });
+    } finally {
+      setOtherSessionsBusy(false);
     }
   };
 
@@ -201,15 +206,35 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
     }
   };
 
-  const handleDelete = async () => {
+  const handleDeletePasswordSubmit = async (event) => {
+    event.preventDefault();
     setFeedback({});
     try {
-      await deleteCurrentUser('SUPPRIMER');
+      setDeleteBusy(true);
+      await verifyAccountPassword(deletePassword);
+      setDeleteStep('confirm');
+    } catch (error) {
+      setFeedback({ deletion: { error: true, message: error.message } });
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const handleDelete = async (event) => {
+    event.preventDefault();
+    setFeedback({});
+    try {
+      setDeleteBusy(true);
+      await deleteCurrentUser(deletePassword);
+      setDeletePassword('');
+      setDeleteOpen(false);
       localStorage.removeItem('bridgeevent_token');
       localStorage.removeItem('eventbridge_token');
       onDeleted?.();
     } catch (error) {
       setFeedback({ deletion: { error: true, message: error.message } });
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -225,6 +250,7 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
       <header className="settings-heading">
         <p className="settings-eyebrow">Mon compte</p>
         <h1>Paramètres</h1>
+        <p className="settings-heading-description">Gérez vos accès, vos données et vos préférences.</p>
       </header>
       <div className="settings-layout">
         <nav className="settings-sidebar" aria-label="Sections des paramètres">
@@ -240,39 +266,7 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
             </button>
           ))}
         </nav>
-        <label className="settings-mobile-picker">
-          <span>Choisir une section</span>
-          <select value={activeSection} onChange={(event) => { setActiveSection(event.target.value); setFeedback({}); }}>
-            {sections.map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
-          </select>
-        </label>
-
         <section className="settings-content" aria-live="polite">
-          {activeSection === 'account' && (
-            <form onSubmit={saveSettings}>
-              <h2>Compte</h2>
-              <p className="settings-intro">Modifiez les informations associées à votre profil.</p>
-              <div className="settings-fields">
-                <label>Prénom<input name="prenom" autoComplete="given-name" value={profile.prenom} onChange={updateForm(setProfile)} required maxLength={100} /></label>
-                <label>Nom<input name="nom" autoComplete="family-name" value={profile.nom} onChange={updateForm(setProfile)} required maxLength={100} /></label>
-                <label>Ville<input name="ville" autoComplete="address-level2" value={profile.ville} onChange={updateForm(setProfile)} maxLength={100} /></label>
-                {isProvider && (
-                  <>
-                    <label>Zone d’intervention<input value={provider.zones} onChange={updateForm(setProvider)} name="zones" placeholder="Villes ou départements, séparés par des virgules" maxLength={600} /></label>
-                    <label>Catégorie principale
-                      <select name="categoriePrincipaleId" value={provider.categoriePrincipaleId} onChange={updateForm(setProvider)}>
-                        <option value="">Aucune catégorie principale</option>
-                        {categories.map((category) => <option key={category.id} value={category.id}>{category.libelle}</option>)}
-                      </select>
-                    </label>
-                  </>
-                )}
-              </div>
-              <Notice {...feedback.account} />
-              <button className="settings-button" type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>
-            </form>
-          )}
-
           {activeSection === 'security' && (
             <div className="settings-section">
               <h2>Connexion et sécurité</h2>
@@ -281,64 +275,35 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
                 <h3>Adresse e-mail</h3>
                 <p>La nouvelle adresse ne sera utilisée qu’après confirmation par e-mail.</p>
                 <label>Adresse actuelle<input value={user?.email || ''} readOnly /></label>
-                <label>Nouvelle adresse<input type="email" name="email" autoComplete="email" value={emailForm.email} onChange={updateForm(setEmailForm)} required /></label>
-                <label>Mot de passe actuel<input type="password" autoComplete="current-password" value={emailForm.currentPassword} onChange={(event) => setEmailForm((current) => ({ ...current, currentPassword: event.target.value }))} required /></label>
+                <label>Nouvelle adresse<input type="email" name="email" autoComplete="off" value={emailForm.email} onChange={updateForm(setEmailForm)} required /></label>
+                <label>Mot de passe actuel<input type="password" autoComplete="off" value={emailForm.currentPassword} onChange={(event) => setEmailForm((current) => ({ ...current, currentPassword: event.target.value }))} required /></label>
                 <Notice {...feedback.email} />
                 <button className="settings-button" type="submit">Demander le changement</button>
               </form>
               <form className="settings-form-block" onSubmit={handlePasswordSubmit}>
                 <h3>Mot de passe</h3>
-                <label>Mot de passe actuel<input type="password" autoComplete="current-password" value={passwordForm.currentPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))} required /></label>
+                <label>Mot de passe actuel<input type="password" autoComplete="off" value={passwordForm.currentPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))} required /></label>
                 <label>Nouveau mot de passe<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={passwordForm.newPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))} required /></label>
                 <label>Confirmer le nouveau mot de passe<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={passwordForm.confirmPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, confirmPassword: event.target.value }))} required /></label>
                 <Notice {...feedback.password} />
                 <button className="settings-button" type="submit">Modifier le mot de passe</button>
               </form>
-              <form className="settings-form-block" onSubmit={handleOtherSessions}>
+              <div className="settings-form-block">
                 <h3>Autres appareils</h3>
                 <p>Ferme les autres sessions BridgeEvent et Supabase. Votre session actuelle reste ouverte.</p>
-                <label>Mot de passe actuel<input type="password" autoComplete="current-password" value={otherSessionsPassword} onChange={(event) => setOtherSessionsPassword(event.target.value)} required /></label>
                 <Notice {...feedback.sessions} />
-                <button className="settings-button settings-button-secondary" type="submit">Se déconnecter de tous les autres appareils</button>
-              </form>
-            </div>
-          )}
-
-          {activeSection === 'visibility' && (
-            <div className="settings-section">
-              <h2>Visibilité</h2>
-              {isProvider ? (
-                <>
-                  <div className="settings-setting">
-                    <Switch checked={preferences.provider_published} onChange={updatePreference('provider_published')} label="Publier ma fiche" />
-                    <p>Quand cette option est désactivée, votre fiche n’apparaît pas dans l’annuaire.</p>
-                  </div>
-                  <div className="settings-setting">
-                    <Switch checked={preferences.provider_paused} onChange={updatePreference('provider_paused')} label="Mettre ma fiche en pause" />
-                    <p>Masque votre fiche des résultats. Les demandes de devis ne sont pas gérées par le site actuel.</p>
-                  </div>
-                  {preferences.provider_paused && <p className="settings-pause-notice" role="status">Votre fiche est en pause et n’apparaît pas dans les résultats.</p>}
-                  <div className="settings-setting">
-                    <Switch checked={false} onChange={() => {}} disabled label="Indexer ma fiche dans les moteurs de recherche" />
-                    <p>Il n’existe pas encore de page publique dédiée à chaque prestataire; l’annuaire est actuellement en noindex.</p>
-                  </div>
-                  <div className="settings-setting">
-                    <Switch checked={false} onChange={() => {}} disabled label="Afficher mon e-mail et mon téléphone" />
-                    <p>Ces coordonnées ne sont pas renvoyées dans l’annuaire. Le modèle actuel ne permet pas de vérifier une demande de devis envoyée.</p>
-                  </div>
-                  <div className="settings-setting">
-                    <Switch checked={false} onChange={() => {}} disabled label="Accepter de nouvelles demandes de devis" />
-                    <p>Le site ne possède pas encore de données ou de flux de demandes de devis à contrôler.</p>
-                  </div>
-                </>
-              ) : (
-                <div className="settings-setting">
-                  <h3>Nom transmis aux prestataires</h3>
-                  <p>L’application ne suit pas l’état d’acceptation d’un devis. Elle ne peut donc pas appliquer la règle « Prénom N. » jusqu’à l’acceptation.</p>
-                </div>
-              )}
-              <Notice {...feedback.account} />
-              {isProvider && <button className="settings-button" type="button" onClick={saveSettings} disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button>}
+                <button
+                  className="settings-button settings-button-secondary"
+                  type="button"
+                  onClick={() => {
+                    setOtherSessionsPassword('');
+                    setFeedback({});
+                    setOtherSessionsOpen(true);
+                  }}
+                >
+                  Se déconnecter de tous les autres appareils
+                </button>
+              </div>
             </div>
           )}
 
@@ -365,7 +330,14 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
               <div className="settings-danger-zone">
                 <h3>Supprimer mon compte</h3>
                 <p>Cette action supprime le compte et les données associées. Aucune durée légale de conservation n’est affirmée ici.</p>
-                <button className="settings-danger-button" type="button" onClick={() => { setDeleteConfirmation(''); setDeleteOpen(true); }}>Continuer vers la suppression</button>
+                <button className="settings-danger-button" type="button" onClick={() => {
+                  setDeletePassword('');
+                  setDeleteStep('password');
+                  setFeedback({});
+                  setDeleteOpen(true);
+                }}>
+                  Continuer vers la suppression
+                </button>
               </div>
             </div>
           )}
@@ -409,17 +381,95 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
 
       {deleteOpen && (
         <div className="settings-dialog-backdrop">
-          <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-account-heading">
-            <h2 id="delete-account-heading">Supprimer mon compte</h2>
-            <p>Cette action est définitive. Saisissez SUPPRIMER pour confirmer.</p>
-            <label htmlFor="delete-account-confirmation">Confirmation</label>
-            <input id="delete-account-confirmation" autoComplete="off" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} />
+          <form
+            className="settings-dialog"
+            onSubmit={deleteStep === 'password' ? handleDeletePasswordSubmit : handleDelete}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-account-heading"
+          >
+            <h2 id="delete-account-heading">{deleteStep === 'password' ? 'Confirmer votre identité' : 'Supprimer mon compte ?'}</h2>
+            <p>
+              {deleteStep === 'password'
+                ? 'Saisissez votre mot de passe pour continuer.'
+                : 'Êtes-vous sûr de vouloir supprimer votre compte ? Cette action est définitive.'}
+            </p>
+            {deleteStep === 'password' && (
+              <>
+                <label htmlFor="delete-account-password">Mot de passe actuel</label>
+                <input
+                  id="delete-account-password"
+                  type="password"
+                  autoComplete="off"
+                  autoFocus
+                  value={deletePassword}
+                  onChange={(event) => setDeletePassword(event.target.value)}
+                  required
+                />
+              </>
+            )}
             <Notice {...feedback.deletion} />
             <div className="settings-dialog-actions">
-              <button className="settings-button settings-button-secondary" type="button" onClick={() => setDeleteOpen(false)}>Annuler</button>
-              <button className="settings-danger-button" type="button" disabled={deleteConfirmation !== 'SUPPRIMER'} onClick={handleDelete}>Supprimer mon compte</button>
+              <button
+                className="settings-button settings-button-secondary"
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => {
+                  setDeletePassword('');
+                  setDeleteOpen(false);
+                  setFeedback({});
+                }}
+              >
+                Annuler
+              </button>
+              <button
+                className={deleteStep === 'password' ? 'settings-button' : 'settings-danger-button'}
+                type="submit"
+                disabled={deleteBusy}
+              >
+                {deleteBusy
+                  ? (deleteStep === 'password' ? 'Vérification…' : 'Suppression…')
+                  : (deleteStep === 'password' ? 'Continuer' : 'Supprimer mon compte')}
+              </button>
             </div>
-          </section>
+          </form>
+        </div>
+      )}
+
+      {otherSessionsOpen && (
+        <div className="settings-dialog-backdrop">
+          <form className="settings-dialog" onSubmit={handleOtherSessions} role="dialog" aria-modal="true" aria-labelledby="other-sessions-heading">
+            <h2 id="other-sessions-heading">Déconnexion des autres appareils</h2>
+            <p>Saisissez votre mot de passe pour fermer toutes les autres sessions.</p>
+            <label htmlFor="other-sessions-password">Mot de passe actuel</label>
+            <input
+              id="other-sessions-password"
+              type="password"
+              autoComplete="off"
+              autoFocus
+              value={otherSessionsPassword}
+              onChange={(event) => setOtherSessionsPassword(event.target.value)}
+              required
+            />
+            <Notice {...feedback.sessions} />
+            <div className="settings-dialog-actions">
+              <button
+                className="settings-button settings-button-secondary"
+                type="button"
+                disabled={otherSessionsBusy}
+                onClick={() => {
+                  setOtherSessionsPassword('');
+                  setOtherSessionsOpen(false);
+                  setFeedback({});
+                }}
+              >
+                Annuler
+              </button>
+              <button className="settings-button" type="submit" disabled={otherSessionsBusy}>
+                {otherSessionsBusy ? 'Déconnexion…' : 'Confirmer'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </main>

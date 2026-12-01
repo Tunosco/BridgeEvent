@@ -170,6 +170,7 @@ const dateMessages = {
 const aiMessages = {
   en: {
     'Préparation du brouillon…': 'Preparing the draft…',
+    'Votre brouillon ne sera pas enregistré. Voulez-vous vraiment quitter ce formulaire ?': 'Your draft will not be saved. Are you sure you want to leave this form?',
     'Mode de création': 'Creation method',
     'Formulaire classique': 'Manual form',
     'Avec l’IA': 'With AI',
@@ -249,6 +250,7 @@ const aiMessages = {
   },
   it: {
     'Préparation du brouillon…': 'Preparazione della bozza…',
+    'Votre brouillon ne sera pas enregistré. Voulez-vous vraiment quitter ce formulaire ?': 'La bozza non verrà salvata. Vuoi davvero uscire da questo modulo?',
     'Mode de création': 'Metodo di creazione',
     'Formulaire classique': 'Modulo manuale',
     'Avec l’IA': 'Con l’IA',
