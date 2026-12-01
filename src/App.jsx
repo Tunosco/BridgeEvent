@@ -68,7 +68,8 @@ export default function App() {
   });
   const confirmationHandled = useRef(false);
   const authRequestVersion = useRef(0);
-  const eventCreationPendingAuth = useRef(false);
+  // sessionStorage : survit à la redirection de la connexion Google.
+  const PENDING_EVENT_CREATE_KEY = 'bridgeevent_pending_event_create';
   useEffect(() => {
     document.body.classList.toggle('homeheader', page === 'home');
     document.body.classList.toggle('ux-workspace', WORKSPACE_PAGES.has(page));
@@ -99,7 +100,7 @@ export default function App() {
     setEventDraftDate(date);
     setCreateEventRequestId((requestId) => requestId + 1);
     if (!user) {
-      eventCreationPendingAuth.current = true;
+      sessionStorage.setItem(PENDING_EVENT_CREATE_KEY, '1');
       setContactType('connexion');
       return;
     }
@@ -141,11 +142,15 @@ export default function App() {
     }
   };
   const navigateAfterAuthentication = (accountUser) => {
-    if (eventCreationPendingAuth.current) {
-      eventCreationPendingAuth.current = false;
+    if (sessionStorage.getItem(PENDING_EVENT_CREATE_KEY)) {
+      sessionStorage.removeItem(PENDING_EVENT_CREATE_KEY);
       setContactType(null);
-      setOpenCreateEventOnEvents(true);
-      return;
+      if (accountUser?.typeUtilisateur !== 'prestataire') {
+        setClientSection('overview');
+        setPage('events');
+        setOpenCreateEventOnEvents(true);
+        return;
+      }
     }
     navigateToAccountHome(accountUser);
   };
@@ -157,7 +162,7 @@ export default function App() {
   };
   const handleLoggedOut = () => {
     authRequestVersion.current += 1;
-    eventCreationPendingAuth.current = false;
+    sessionStorage.removeItem(PENDING_EVENT_CREATE_KEY);
     setOpenCreateEventOnEvents(false);
     setUser(null);
     setPage('home');
@@ -230,6 +235,7 @@ export default function App() {
       } else {
         completeGoogleAuth()
           .then(({ token, user: googleUser }) => {
+            authRequestVersion.current += 1;
             localStorage.setItem('bridgeevent_token', token);
             setUser(googleUser);
             navigateAfterAuthentication(googleUser);
@@ -414,7 +420,7 @@ export default function App() {
       </div><nav><button onClick={() => setPage('history')}>{translate('Notre histoire', language)}</button><button onClick={() => setPage('contact')}>{translate('Contact', language)}</button><button onClick={() => setPage('subscriptions')}>{translate('Abonnements', language)}</button><button onClick={handleProviderSpaceClick}>{translate('Espace prestataire', language)}</button><button onClick={() => setContactType('connexion')}>{translate('Connexion', language)}</button></nav><small>{translate('Vos événements, simplement', language)}</small><CookieConsent onAnalyticsChange={setAnalyticsConsent} /></footer>
       {page === 'home' && <div className="home-bottom-stripe" aria-hidden="true" />}
       {contactType && <ContactModal type={contactType} user={user} onAuthenticated={handleAuthenticated} onLoggedOut={handleLoggedOut} onClose={() => {
-        if (contactType === 'event-auth-required') eventCreationPendingAuth.current = false;
+        sessionStorage.removeItem(PENDING_EVENT_CREATE_KEY);
         setContactType(null);
       }} />}
       </div>
