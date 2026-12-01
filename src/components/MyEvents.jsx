@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import ProviderFinder from './ProviderFinder';
 import WorkspaceShell, { Icon } from './WorkspaceShell';
-import { createEvent, getEventTypes, getMyEvents, updateEvent, updateEventProviders } from '../lib/api';
+import { createEvent, generateEventDraft, getEventTypes, getMyEvents, updateEvent, updateEventProviders } from '../lib/api';
 import { formatDate } from '../lib/dateFormat';
 import DateInput from './DateInput';
 import ClientEmptyState from './ClientEmptyState';
@@ -105,6 +105,11 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
   const [eventTypesError, setEventTypesError] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
+  const [createMethod, setCreateMethod] = useState('manual');
+  const [aiEventDescription, setAiEventDescription] = useState('');
+  const [generatingEventDraft, setGeneratingEventDraft] = useState(false);
+  const [eventDraftError, setEventDraftError] = useState('');
+  const [eventDraftReady, setEventDraftReady] = useState(false);
   const [eventForm, setEventForm] = useState(eventFormDefaults);
   const [secondaryLocationDraft, setSecondaryLocationDraft] = useState('');
   const [formError, setFormError] = useState('');
@@ -172,7 +177,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
     document.body.style.overflow = 'hidden';
     const handleEscape = (event) => {
       if (event.key !== 'Escape') return;
-      if (showCreateForm && !savingEvent) {
+      if (showCreateForm && !savingEvent && !generatingEventDraft) {
         setShowCreateForm(false);
         setEditingEvent(null);
       }
@@ -183,7 +188,7 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
       document.removeEventListener('keydown', handleEscape);
       document.body.style.overflow = previousOverflow;
     };
-  }, [showCreateForm, savingEvent, managingEvent, savingProviders]);
+  }, [showCreateForm, savingEvent, generatingEventDraft, managingEvent, savingProviders]);
 
   const today = startOfDay(new Date());
   const datedEvents = events
@@ -284,6 +289,10 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
     setEditingEvent(null);
     setEventForm({ ...eventFormDefaults, dateDebut: eventDate, dateFin: eventDate, lieuxSecondaires: [] });
     setSecondaryLocationDraft('');
+    setCreateMethod('manual');
+    setAiEventDescription('');
+    setEventDraftError('');
+    setEventDraftReady(false);
     setFormError('');
     setShowCreateForm(true);
   }, []);
@@ -294,6 +303,8 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
   }, [openCreateInitially, onCreateInitiallyHandled, openCreateForm]);
   const openEditForm = (event) => {
     setEditingEvent(event);
+    setCreateMethod('manual');
+    setEventDraftReady(false);
     setEventForm({
       titre: event.titre || '',
       typeEvenementId: String(event.typeEvenementId || ''),
@@ -309,6 +320,33 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
     setSecondaryLocationDraft('');
     setFormError('');
     setShowCreateForm(true);
+  };
+  const handleGenerateEventDraft = async () => {
+    setEventDraftError('');
+    setFormError('');
+    setGeneratingEventDraft(true);
+    try {
+      const { draft } = await generateEventDraft(aiEventDescription);
+      const selectedDate = eventForm.dateDebut;
+      setEventForm({
+        ...eventFormDefaults,
+        ...draft,
+        dateDebut: draft.dateDebut || selectedDate,
+        dateFin: draft.dateFin || draft.dateDebut || selectedDate,
+        typeEvenementId: String(draft.typeEvenementId),
+        nombreInvites: draft.nombreInvites === null ? '' : String(draft.nombreInvites),
+        budget: draft.budget === null ? '' : String(draft.budget),
+        lieuxSecondaires: draft.lieuxSecondaires || [],
+        prestatairesIds: [],
+      });
+      setSecondaryLocationDraft('');
+      setEventDraftReady(true);
+      setCreateMethod('manual');
+    } catch (draftError) {
+      setEventDraftError(draftError.message);
+    } finally {
+      setGeneratingEventDraft(false);
+    }
   };
   const saveEventProviders = async () => {
     if (!managingEvent) return;
@@ -602,13 +640,38 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
           </section>
           )}
       </WorkspaceShell>
-      {showCreateForm && <div className="event-form-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingEvent) { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); } }}>
+      {showCreateForm && <div className="event-form-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingEvent && !generatingEventDraft) { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); } }}>
         <section className="event-form-dialog" role="dialog" aria-modal="true" aria-labelledby="create-event-title">
           <div className="event-form-heading">
             <div><span className="kicker">{translateText('Votre projet')}</span><h2 id="create-event-title">{translateText(editingEvent ? 'Modifier l’événement' : 'Créer un événement')}</h2></div>
-            <button className="event-form-close" type="button" aria-label={translateText('Fermer')} title={translateText('Fermer')} disabled={savingEvent} onClick={() => { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); }}>×</button>
+            <button className="event-form-close" type="button" aria-label={translateText('Fermer')} title={translateText('Fermer')} disabled={savingEvent || generatingEventDraft} onClick={() => { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); }}>×</button>
           </div>
           <form className="event-creation-form" onSubmit={handleSaveEvent}>
+            {!editingEvent && <div className="event-creation-tabs" role="tablist" aria-label={translateText('Mode de création')}>
+              <button type="button" role="tab" id="event-manual-tab" aria-selected={createMethod === 'manual'} onClick={() => setCreateMethod('manual')}>{translateText('Formulaire classique')}</button>
+              <button type="button" role="tab" id="event-ai-tab" aria-selected={createMethod === 'ai'} onClick={() => setCreateMethod('ai')}>{translateText('Avec l’IA')}</button>
+            </div>}
+            {!editingEvent && createMethod === 'ai' ? (
+              <section className="event-ai-panel" id="event-ai-panel" role="tabpanel" aria-labelledby="event-ai-tab">
+                <label htmlFor="event-ai-description">{translateText('Décrivez l’événement que vous souhaitez organiser')}</label>
+                <textarea
+                  id="event-ai-description"
+                  value={aiEventDescription}
+                  onChange={(event) => setAiEventDescription(event.target.value)}
+                  rows="6"
+                  maxLength="3000"
+                  placeholder={translateText('Ex. Je prépare un anniversaire en plein air à Nice pour 40 personnes en juin, avec un budget de 2 500 €.')}
+                  required
+                />
+                <p className="event-ai-privacy">{translateText('Votre description sera envoyée au fournisseur IA pour générer le brouillon. Évitez les noms, e-mails, numéros de téléphone et autres données personnelles.')}</p>
+                {eventDraftError && <p className="event-form-error" role="alert">{translateText(eventDraftError)}</p>}
+                <button className="button button-primary" type="button" onClick={handleGenerateEventDraft} disabled={generatingEventDraft || aiEventDescription.trim().length < 10}>
+                  {translateText(generatingEventDraft ? 'Création du brouillon…' : 'Générer le brouillon')}
+                </button>
+              </section>
+            ) : (
+              <div id="event-manual-panel" role={!editingEvent ? 'tabpanel' : undefined} aria-labelledby={!editingEvent ? 'event-manual-tab' : undefined}>
+            {eventDraftReady && <p className="event-ai-success" role="status">{translateText('Brouillon IA créé. Vérifiez et complétez les informations avant l’enregistrement.')}</p>}
             <label>{translateText('Titre')}<input name="titre" value={eventForm.titre} onChange={updateEventForm} required maxLength="120" placeholder={translateText('Ex. Mariage de Camille et Alex')} /></label>
             <label>{translateText('Type d’événement')}<select name="typeEvenementId" value={eventForm.typeEvenementId} onChange={updateEventForm} required disabled={eventTypesLoading || eventTypes.length === 0}>
               <option value="">{translateText(eventTypesLoading ? 'Chargement des types…' : 'Choisir un type')}</option>
@@ -647,9 +710,11 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
             </section>
             {formError && <p className="event-form-error" role="alert">{translateText(formError)}</p>}
             <div className="event-form-actions">
-              <button className="event-form-cancel" type="button" disabled={savingEvent} onClick={() => { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); }}>{translateText('Annuler')}</button>
+              <button className="event-form-cancel" type="button" disabled={savingEvent || generatingEventDraft} onClick={() => { setShowCreateForm(false); setEditingEvent(null); onEventFormClosed?.(); }}>{translateText('Annuler')}</button>
               <button className="button button-primary" type="submit" disabled={savingEvent || eventTypes.length === 0}>{translateText(savingEvent ? 'Enregistrement…' : editingEvent ? 'Enregistrer les modifications' : 'Enregistrer l’événement')}</button>
             </div>
+              </div>
+            )}
           </form>
         </section>
       </div>}

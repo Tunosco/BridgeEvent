@@ -7,6 +7,8 @@ import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import { db, initializeDatabase, isPostgres } from './db.js';
+import { runAi, AI_FALLBACK_MESSAGES } from './ai/index.js';
+import { createEventDraftSchema, EVENT_DRAFT_SYSTEM_PROMPT } from './ai/event-draft.js';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -467,6 +469,32 @@ app.get('/api/health', (_request, response) => response.json({ ok: true }));
 
 app.get('/api/reference/event-types', async (_request, response) => {
   response.json(await db.prepare('SELECT id, libelle FROM type_evenement ORDER BY libelle').all());
+});
+
+app.post('/api/me/ai/event-draft', authUser, async (request, response) => {
+  if (!await isClient(request.userId)) {
+    return response.status(403).json({ error: 'Seul un client peut créer un événement.' });
+  }
+  const description = typeof request.body?.description === 'string' ? request.body.description.trim() : '';
+  if (description.length < 10 || description.length > 3000) {
+    return response.status(400).json({ error: 'Décrivez votre événement en 10 à 3000 caractères.' });
+  }
+  const eventTypes = await db.prepare('SELECT id, libelle FROM type_evenement ORDER BY libelle').all();
+  if (!eventTypes.length) {
+    return response.status(503).json({ error: 'Aucun type d’événement n’est disponible pour générer un brouillon.' });
+  }
+  const result = await runAi({
+    userId: request.userId,
+    feature: 'create_event',
+    schema: createEventDraftSchema(eventTypes),
+    system: EVENT_DRAFT_SYSTEM_PROMPT,
+    input: { description, typesEvenement: eventTypes },
+  });
+  if (!result.ok) {
+    const status = result.reason === 'limite' ? 429 : result.reason === 'invalide' ? 422 : 503;
+    return response.status(status).json({ error: AI_FALLBACK_MESSAGES[result.reason] });
+  }
+  response.json({ draft: result.data });
 });
 
 app.get('/api/providers', async (request, response) => {

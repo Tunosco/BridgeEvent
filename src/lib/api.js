@@ -143,6 +143,14 @@ export function createEvent(payload) {
   return request('/me/events', { method: 'POST', headers: authHeaders(), body: JSON.stringify(payload) });
 }
 
+export function generateEventDraft(description) {
+  return request('/me/ai/event-draft', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ description }),
+  });
+}
+
 export function updateEvent(eventId, payload) {
   return request(`/me/events/${eventId}`, { method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload) });
 }

@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "db:seed": "node server/seed.js",
-    "test": "node --test server/ai/ai.test.js src/config/subscription-plans.test.js",
+    "test": "node --test server/ai/ai.test.js server/ai/event-draft.test.js src/config/subscription-plans.test.js",
     "start": "npm run build && node server/index.js"
   },
   "dependencies": {
