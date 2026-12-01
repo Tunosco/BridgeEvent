@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createAdminClient, createContextClient } from '@supabase/server/core';
+import { createClient } from '@supabase/supabase-js';
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
@@ -185,6 +186,7 @@ function authUser(request, response, next) {
       }
 
       request.userId = userId;
+      request.sessionToken = token;
       next();
     }).catch(() => response.status(503).json({ error: 'La confirmation email ne peut pas être vérifiée pour le moment.' }));
   });
@@ -230,7 +232,7 @@ async function getUserProfile(userId) {
   if (providerProfile) {
     await db.prepare("UPDATE utilisateur SET type_utilisateur = 'prestataire' WHERE id = ? AND type_utilisateur <> 'prestataire'").run(userId);
   }
-  const profile = await db.prepare('SELECT id, prenom, nom, email, telephone, code_postal AS "codePostal", photo_url AS "photoUrl", type_utilisateur AS "typeUtilisateur", is_admin AS "isAdmin" FROM utilisateur WHERE id = ?').get(userId);
+  const profile = await db.prepare('SELECT id, prenom, nom, email, telephone, code_postal AS "codePostal", ville, photo_url AS "photoUrl", type_utilisateur AS "typeUtilisateur", is_admin AS "isAdmin" FROM utilisateur WHERE id = ?').get(userId);
   if (profile) profile.isAdmin = await isAdmin(userId);
   return profile;
 }
@@ -397,12 +399,16 @@ async function getProviders(search, userId, favoritesOnly = false, filters = {})
   const category = String(filters.category || '').trim();
   const city = String(filters.city || '').trim();
   const cityPattern = `%${city}%`;
+  const preferencesJoin = isPostgres
+    ? 'LEFT JOIN user_preferences prefs ON prefs.user_id::TEXT = u.supabase_auth_id'
+    : 'LEFT JOIN user_preferences prefs ON prefs.user_id = u.id';
   const maxBudget = Number(filters.maxBudget);
   const maxBudgetFilter = Number.isFinite(maxBudget) && maxBudget > 0;
   const date = String(filters.date || '').trim();
   return db.prepare(`SELECT p.utilisateur_id AS "id", p.nom_entreprise AS "raisonSociale",
     TRIM(COALESCE(u.prenom, '') || ' ' || u.nom) AS "nomContact", p.description,
     p.adresse_postale AS "adressePostale", p.site_web AS "siteWeb", p.photo_url AS "photoUrl",
+    p.categorie_principale_id AS "categoriePrincipaleId", u.ville,
     (SELECT GROUP_CONCAT(DISTINCT c.libelle) FROM prestation pr
       JOIN categorie_prestation c ON c.id = pr.categorie_id
       WHERE pr.prestataire_id = p.utilisateur_id) AS categories,
@@ -412,7 +418,10 @@ async function getProviders(search, userId, favoritesOnly = false, filters = {})
       SELECT 1 FROM favori_prestataire f WHERE f.client_id = ? AND f.prestataire_id = p.utilisateur_id
     ) END AS "estFavori"
     FROM prestataire p JOIN utilisateur u ON u.id = p.utilisateur_id
+    ${preferencesJoin}
     WHERE TRIM(COALESCE(p.nom_entreprise, '')) <> ''
+      AND COALESCE(prefs.provider_published, FALSE) = TRUE
+      AND COALESCE(prefs.provider_paused, FALSE) = FALSE
       AND (? = '' OR LOWER(p.nom_entreprise) LIKE LOWER(?)
         OR LOWER(COALESCE(p.description, '')) LIKE LOWER(?)
         OR LOWER(COALESCE(p.adresse_postale, '')) LIKE LOWER(?)
@@ -425,8 +434,11 @@ async function getProviders(search, userId, favoritesOnly = false, filters = {})
       AND (? = 0 OR EXISTS (
         SELECT 1 FROM prestation pr JOIN categorie_prestation c ON c.id = pr.categorie_id
         WHERE pr.prestataire_id = p.utilisateur_id AND LOWER(c.libelle) = LOWER(?)
+      ) OR EXISTS (
+        SELECT 1 FROM categorie_prestation c
+        WHERE c.id = p.categorie_principale_id AND LOWER(c.libelle) = LOWER(?)
       ))
-      AND (? = '' OR LOWER(COALESCE(p.adresse_postale, '')) LIKE LOWER(?))
+      AND (? = '' OR LOWER(COALESCE(u.ville, '')) LIKE LOWER(?) OR LOWER(COALESCE(p.adresse_postale, '')) LIKE LOWER(?))
       AND (? = 0 OR EXISTS (
         SELECT 1 FROM prestation pr WHERE pr.prestataire_id = p.utilisateur_id AND pr.prix <= ?
       ))
@@ -437,8 +449,8 @@ async function getProviders(search, userId, favoritesOnly = false, filters = {})
     ORDER BY p.nom_entreprise COLLATE NOCASE LIMIT 50`).all(
     userId, userId, search.trim(), searchPattern, searchPattern, searchPattern, searchPattern, searchPattern,
     favoritesOnly ? 1 : 0, userId,
-    category ? 1 : 0, category,
-    city, cityPattern,
+    category ? 1 : 0, category, category,
+    city, cityPattern, cityPattern,
     maxBudgetFilter ? 1 : 0, maxBudget,
     date, date, date,
   );
@@ -576,6 +588,88 @@ function withTimeout(promise, milliseconds, message) {
     promise,
     new Promise((_, reject) => { setTimeout(() => reject(new Error(message)), milliseconds); }),
   ]);
+}
+
+function createPasswordReauthClient() {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY) {
+    throw new Error('La connexion Supabase n’est pas configurée.');
+  }
+  return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
+    auth: {
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      persistSession: false,
+    },
+  });
+}
+
+async function reauthenticateAccount(user, password) {
+  if (typeof password !== 'string' || !password) {
+    throw new Error('Saisissez votre mot de passe actuel.');
+  }
+  if (!user.supabase_auth_id) {
+    if (!verifyPassword(password, user.mot_de_passe_hash)) {
+      throw new Error('Le mot de passe actuel est incorrect.');
+    }
+    return null;
+  }
+  if (!supabaseAuthEnabled) throw new Error('La réauthentification Supabase est indisponible.');
+
+  const client = createPasswordReauthClient();
+  const { data, error } = await withTimeout(
+    client.auth.signInWithPassword({ email: user.email, password }),
+    8000,
+    'Supabase n’a pas répondu à temps.',
+  );
+  if (error || data.user?.id !== user.supabase_auth_id || !data.session) {
+    await client.auth.signOut({ scope: 'local' });
+    throw new Error('Le mot de passe actuel est incorrect ou la réauthentification a échoué.');
+  }
+  return client;
+}
+
+function brevoConfiguration() {
+  const listId = Number(process.env.BREVO_NEWSLETTER_LIST_ID);
+  if (!process.env.BREVO_API_KEY || !Number.isSafeInteger(listId) || listId < 1) return null;
+  return { apiKey: process.env.BREVO_API_KEY, listId };
+}
+
+async function requestBrevo(pathname, method, body, allowNotFound = false) {
+  const configuration = brevoConfiguration();
+  if (!configuration) throw new Error('Brevo newsletter n’est pas configuré côté serveur.');
+  const response = await withTimeout(fetch(`https://api.brevo.com/v3${pathname}`, {
+    method,
+    headers: {
+      'api-key': configuration.apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }), 10000, 'Brevo n’a pas répondu à temps.');
+  if (allowNotFound && response.status === 404) return;
+  if (!response.ok) {
+    console.error('[newsletter] Brevo API rejected request.', { status: response.status, method });
+    throw new Error('Brevo n’a pas pu mettre à jour le contact.');
+  }
+}
+
+function safeStringEqual(first, second) {
+  const firstBuffer = Buffer.from(String(first || ''));
+  const secondBuffer = Buffer.from(String(second || ''));
+  return firstBuffer.length === secondBuffer.length && crypto.timingSafeEqual(firstBuffer, secondBuffer);
+}
+
+async function preferencesUserId(userId) {
+  if (!isPostgres) return userId;
+  const user = await db.prepare('SELECT supabase_auth_id FROM utilisateur WHERE id = ?').get(userId);
+  if (!user?.supabase_auth_id) throw new Error('Ce compte n’est pas associé à un utilisateur Supabase.');
+  return user.supabase_auth_id;
+}
+
+async function ensureUserPreferences(userId) {
+  const preferenceUserId = await preferencesUserId(userId);
+  await db.prepare('INSERT OR IGNORE INTO user_preferences (user_id) VALUES (?)').run(preferenceUserId);
+  return preferenceUserId;
 }
 
 /**
@@ -819,10 +913,306 @@ app.post('/api/auth/confirm', async (request, response) => {
   response.json({ token: createSession(user.id), user: await getUserProfile(user.id) });
 });
 
+app.post('/api/auth/email-change/confirm', async (request, response) => {
+  const { accessToken } = request.body;
+  if (typeof accessToken !== 'string' || !accessToken.trim()) {
+    return response.status(400).json({ error: 'Le lien de confirmation est invalide.' });
+  }
+  if (!supabaseAuth) return response.status(503).json({ error: 'La connexion Supabase n’est pas configurée.' });
+  const { data, error } = await supabaseAuth.auth.getUser(accessToken);
+  if (error || !data.user?.id) {
+    return response.status(401).json({ error: 'Le lien de confirmation est invalide ou a expiré.' });
+  }
+  const { data: latestUser, error: latestUserError } = await createAdminClient().auth.admin.getUserById(data.user.id);
+  if (latestUserError || !latestUser.user?.email || !latestUser.user.email_confirmed_at) {
+    return response.status(403).json({ error: 'La nouvelle adresse n’est pas encore confirmée.' });
+  }
+  const account = await db.prepare('SELECT id FROM utilisateur WHERE supabase_auth_id = ?').get(data.user.id);
+  if (!account) return response.status(403).json({ error: 'Ce compte n’est pas associé à BridgeEvent.' });
+  const duplicate = await db.prepare('SELECT id FROM utilisateur WHERE LOWER(email) = LOWER(?) AND id <> ?')
+    .get(latestUser.user.email, account.id);
+  if (duplicate) return response.status(409).json({ error: 'Cette adresse e-mail est déjà associée à un compte BridgeEvent.' });
+  await db.prepare('UPDATE utilisateur SET email = ? WHERE id = ?').run(latestUser.user.email, account.id);
+  response.json({ token: createSession(account.id), user: await getUserProfile(account.id) });
+});
+
 app.get('/api/me', authUser, async (request, response) => {
   const user = await getUserProfile(request.userId);
   if (!user) return response.status(401).json({ error: 'Session invalide.' });
   response.json({ user });
+});
+
+app.get('/api/me/settings', authUser, async (request, response) => {
+  const user = await getUserProfile(request.userId);
+  if (!user) return response.status(401).json({ error: 'Session invalide.' });
+  const preferenceUserId = await ensureUserPreferences(request.userId);
+  const preferences = await db.prepare('SELECT * FROM user_preferences WHERE user_id = ?').get(preferenceUserId);
+  const isProviderAccount = await isProvider(request.userId);
+  const provider = isProviderAccount
+    ? await db.prepare(`SELECT p.categorie_principale_id AS "categoriePrincipaleId",
+        c.libelle AS "categoriePrincipale"
+      FROM prestataire p
+      LEFT JOIN categorie_prestation c ON c.id = p.categorie_principale_id
+      WHERE p.utilisateur_id = ?`).get(request.userId)
+    : null;
+  if (provider) {
+    const zones = await db.prepare('SELECT libelle FROM zone_intervention WHERE prestataire_id = ? ORDER BY id')
+      .all(request.userId);
+    provider.zonesIntervention = zones.map((zone) => zone.libelle).join(', ');
+  }
+  const categories = isProviderAccount
+    ? await db.prepare('SELECT id, libelle FROM categorie_prestation ORDER BY libelle').all()
+    : [];
+  response.json({ user, preferences, provider, categories });
+});
+
+app.put('/api/me/settings', authUser, async (request, response) => {
+  const profile = request.body.profile || {};
+  const preferences = request.body.preferences || {};
+  const provider = request.body.provider || {};
+  const prenom = typeof profile.prenom === 'string' ? profile.prenom.trim() : '';
+  const nom = typeof profile.nom === 'string' ? profile.nom.trim() : '';
+  const ville = typeof profile.ville === 'string' ? profile.ville.trim() : '';
+  if (!prenom || !nom || prenom.length > 100 || nom.length > 100 || ville.length > 100) {
+    return response.status(400).json({ error: 'Le prénom, le nom et la ville doivent contenir des valeurs valides.' });
+  }
+
+  const isProviderAccount = await isProvider(request.userId);
+  const allowedPreferenceFields = isProviderAccount
+    ? ['notify_provider_new_requests', 'provider_contact_visible', 'provider_published', 'provider_indexable', 'provider_paused', 'provider_accepting_quotes']
+    : ['notify_client_provider_reply', 'notify_client_event_reminders', 'satisfaction_contact'];
+  const preferenceUpdates = Object.entries(preferences);
+  if (preferenceUpdates.some(([key, value]) => !allowedPreferenceFields.includes(key) || typeof value !== 'boolean')) {
+    return response.status(400).json({ error: 'Une préférence envoyée est invalide.' });
+  }
+
+  let zones = [];
+  let categoryId = null;
+  if (isProviderAccount) {
+    if (!Array.isArray(provider.zones) || provider.zones.length > 20
+      || provider.zones.some((zone) => typeof zone !== 'string' || zone.trim().length > 120)) {
+      return response.status(400).json({ error: 'Les zones d’intervention sont invalides.' });
+    }
+    zones = [...new Set(provider.zones.map((zone) => zone.trim()).filter(Boolean))];
+    if (provider.categoriePrincipaleId !== null && provider.categoriePrincipaleId !== '') {
+      categoryId = Number(provider.categoriePrincipaleId);
+      if (!Number.isSafeInteger(categoryId) || categoryId < 1
+        || !await db.prepare('SELECT id FROM categorie_prestation WHERE id = ?').get(categoryId)) {
+        return response.status(400).json({ error: 'La catégorie choisie est invalide.' });
+      }
+    }
+  } else if (Object.keys(provider).length) {
+    return response.status(403).json({ error: 'Ces réglages sont réservés aux prestataires.' });
+  }
+
+  const preferenceUserId = await ensureUserPreferences(request.userId);
+  const updateSettings = db.transaction(async () => {
+    await db.prepare('UPDATE utilisateur SET prenom = ?, nom = ?, ville = ? WHERE id = ?')
+      .run(prenom, nom, ville || null, request.userId);
+    if (preferenceUpdates.length) {
+      const updates = preferenceUpdates.map(([key]) => `${key} = ?`).join(', ');
+      await db.prepare(`UPDATE user_preferences SET ${updates}, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`)
+        .run(...preferenceUpdates.map(([, value]) => isPostgres ? value : Number(value)), preferenceUserId);
+    }
+    if (isProviderAccount) {
+      await db.prepare('UPDATE prestataire SET categorie_principale_id = ? WHERE utilisateur_id = ?')
+        .run(categoryId, request.userId);
+      await db.prepare('DELETE FROM zone_intervention WHERE prestataire_id = ?').run(request.userId);
+      for (const zone of zones) {
+        await db.prepare('INSERT INTO zone_intervention (prestataire_id, libelle) VALUES (?, ?)')
+          .run(request.userId, zone);
+      }
+    }
+  });
+  await updateSettings();
+  response.json({ user: await getUserProfile(request.userId) });
+});
+
+app.post('/api/me/newsletter', authUser, async (request, response) => {
+  if (typeof request.body.subscribed !== 'boolean') {
+    return response.status(400).json({ error: 'Le choix de newsletter est invalide.' });
+  }
+  const user = await db.prepare('SELECT email FROM utilisateur WHERE id = ?').get(request.userId);
+  const preferenceUserId = await ensureUserPreferences(request.userId);
+  const configuration = brevoConfiguration();
+  if (!configuration) return response.status(503).json({ error: 'Le service newsletter Brevo n’est pas configuré côté serveur; aucun changement n’a été effectué.' });
+
+  if (request.body.subscribed) {
+    await requestBrevo('/contacts', 'POST', {
+      email: user.email,
+      listIds: [configuration.listId],
+      updateEnabled: true,
+    });
+  } else {
+    await requestBrevo(`/contacts/lists/${configuration.listId}/contacts/remove`, 'POST', {
+      emails: [user.email],
+    }, true);
+  }
+  await db.prepare('UPDATE user_preferences SET newsletter_subscribed = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+    .run(isPostgres ? request.body.subscribed : Number(request.body.subscribed), preferenceUserId);
+  response.json({ subscribed: request.body.subscribed });
+});
+
+app.post('/api/brevo/webhook', async (request, response) => {
+  const secret = process.env.BREVO_WEBHOOK_SECRET;
+  if (!secret) return response.status(503).json({ error: 'Le webhook Brevo n’est pas configuré.' });
+  const events = Array.isArray(request.body) ? request.body : [request.body];
+  if (events.some((event) => !safeStringEqual(event?.key, secret))) {
+    return response.status(401).json({ error: 'Webhook Brevo non autorisé.' });
+  }
+  const configuration = brevoConfiguration();
+  if (!configuration) return response.status(503).json({ error: 'Brevo newsletter n’est pas configuré.' });
+  for (const event of events) {
+    const listIds = Array.isArray(event.list_id) ? event.list_id.map(Number) : [];
+    if (event.event !== 'unsubscribe' || !listIds.includes(configuration.listId)
+      || typeof event.email !== 'string') continue;
+    const user = await db.prepare('SELECT id, supabase_auth_id FROM utilisateur WHERE LOWER(email) = LOWER(?)').get(event.email);
+    if (!user) continue;
+    const preferenceUserId = isPostgres ? user.supabase_auth_id : user.id;
+    if (preferenceUserId) {
+      await db.prepare('UPDATE user_preferences SET newsletter_subscribed = FALSE, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(preferenceUserId);
+    }
+  }
+  response.status(204).end();
+});
+
+app.get('/api/me/export', authUser, async (request, response) => {
+  const user = await db.prepare(`SELECT id, prenom, nom, email, telephone, code_postal AS "codePostal",
+      ville, photo_url AS "photoUrl", type_utilisateur AS "typeUtilisateur", date_creation AS "createdAt"
+    FROM utilisateur WHERE id = ?`).get(request.userId);
+  if (!user) return response.status(404).json({ error: 'Compte introuvable.' });
+  const preferenceUserId = await ensureUserPreferences(request.userId);
+  const preferences = await db.prepare('SELECT * FROM user_preferences WHERE user_id = ?').get(preferenceUserId);
+  const isProviderAccount = await isProvider(request.userId);
+  const providerProfile = isProviderAccount
+    ? await db.prepare('SELECT nom_entreprise AS "businessName", description, siret, site_web AS "website", adresse_postale AS "postalAddress", categorie_principale_id AS "primaryCategoryId" FROM prestataire WHERE utilisateur_id = ?').get(request.userId)
+    : null;
+  const zones = isProviderAccount
+    ? await db.prepare('SELECT libelle FROM zone_intervention WHERE prestataire_id = ? ORDER BY id').all(request.userId)
+    : [];
+  const services = isProviderAccount
+    ? await db.prepare(`SELECT pr.id, pr.titre, pr.description, pr.prix, c.libelle AS categorie
+      FROM prestation pr JOIN categorie_prestation c ON c.id = pr.categorie_id
+      WHERE pr.prestataire_id = ? ORDER BY pr.id`).all(request.userId)
+    : [];
+  const events = await db.prepare(`SELECT e.id, e.titre, e.description, e.lieu, e.date_evenement AS "date",
+      e.date_fin AS "endDate", e.nombre_invites AS "guestCount", e.budget, t.libelle AS "eventType"
+    FROM evenement e JOIN type_evenement t ON t.id = e.type_evenement_id
+    WHERE e.client_id = ? ORDER BY e.id`).all(request.userId);
+  const eventIds = events.map((event) => event.id);
+  const eventLocations = eventIds.length
+    ? await db.prepare(`SELECT evenement_id AS "eventId", libelle FROM emplacement_evenement WHERE evenement_id IN (${eventIds.map(() => '?').join(',')}) ORDER BY id`).all(...eventIds)
+    : [];
+  const favorites = await db.prepare(`SELECT p.utilisateur_id AS "providerId", p.nom_entreprise AS "businessName", f.date_creation AS "createdAt"
+    FROM favori_prestataire f JOIN prestataire p ON p.utilisateur_id = f.prestataire_id
+    WHERE f.client_id = ? ORDER BY p.utilisateur_id`).all(request.userId);
+  const availability = isProviderAccount
+    ? await db.prepare('SELECT date_debut AS "startDate", date_fin AS "endDate", statut AS status FROM disponibilite WHERE prestataire_id = ? ORDER BY id').all(request.userId)
+    : [];
+  const tasks = isProviderAccount
+    ? await db.prepare('SELECT titre AS title, description, date_echeance AS dueDate, statut AS status, date_creation AS "createdAt" FROM prestataire_tache WHERE prestataire_id = ? ORDER BY id').all(request.userId)
+    : [];
+  const conversations = await db.prepare(`SELECT DISTINCT c.id
+    FROM conversation c JOIN conversation_participant cp ON cp.conversation_id = c.id
+    WHERE cp.utilisateur_id = ? ORDER BY c.id`).all(request.userId);
+  const conversationIds = conversations.map((conversation) => conversation.id);
+  const messages = conversationIds.length
+    ? await db.prepare(`SELECT conversation_id AS "conversationId", expediteur_id AS "senderId", contenu AS content,
+        date_creation AS "createdAt", lu_le AS "readAt"
+      FROM message WHERE conversation_id IN (${conversationIds.map(() => '?').join(',')}) ORDER BY id`).all(...conversationIds)
+    : [];
+  const reviews = isProviderAccount
+    ? await db.prepare('SELECT client_id AS "clientId", note, commentaire AS comment, reponse AS reply, date_creation AS "createdAt" FROM avis_prestataire WHERE prestataire_id = ? ORDER BY id').all(request.userId)
+    : await db.prepare('SELECT prestataire_id AS "providerId", note, commentaire AS comment, reponse AS reply, date_creation AS "createdAt" FROM avis_prestataire WHERE client_id = ? ORDER BY id').all(request.userId);
+  const supportTickets = await db.prepare(`SELECT ticket_number AS "ticketNumber", category, subcategory, message,
+      booking_reference AS "bookingReference", attachments_json AS attachments, status, created_at AS "createdAt"
+    FROM support_ticket WHERE requester_id = ? ORDER BY created_at`).all(request.userId);
+  const supportTicketIds = supportTickets.length
+    ? await db.prepare('SELECT id FROM support_ticket WHERE requester_id = ?').all(request.userId)
+    : [];
+  const supportHistory = supportTicketIds.length
+    ? await db.prepare(`SELECT ticket_id AS "ticketId", action_type AS action, previous_value_json AS "previousValue",
+        new_value_json AS "newValue", note, created_at AS "createdAt"
+      FROM support_ticket_history WHERE ticket_id IN (${supportTicketIds.map(() => '?').join(',')}) ORDER BY id`)
+      .all(...supportTicketIds.map((ticket) => ticket.id))
+    : [];
+
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    profile: user,
+    preferences,
+    provider: isProviderAccount ? { profile: providerProfile, zones, services, availability, tasks, reviews } : null,
+    client: { events, eventLocations, favorites, reviews: isProviderAccount ? [] : reviews },
+    conversations: { participants: conversations, messages },
+    support: { tickets: supportTickets, history: supportHistory },
+  };
+  response.setHeader('Content-Disposition', `attachment; filename="bridgeevent-donnees-${new Date().toISOString().slice(0, 10)}.json"`);
+  response.json(payload);
+});
+
+app.post('/api/me/auth/email', authUser, async (request, response) => {
+  const newEmail = typeof request.body.email === 'string' ? request.body.email.trim().toLowerCase() : '';
+  const password = request.body.currentPassword;
+  if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) || newEmail.length > 254) {
+    return response.status(400).json({ error: 'Saisissez une adresse e-mail valide.' });
+  }
+  const user = await db.prepare('SELECT id, email, mot_de_passe_hash, supabase_auth_id FROM utilisateur WHERE id = ?').get(request.userId);
+  if (newEmail === user.email.toLowerCase()) return response.status(400).json({ error: 'Cette adresse est déjà utilisée par votre compte.' });
+  try {
+    const client = await reauthenticateAccount(user, password);
+    if (client) {
+      const { error } = await client.auth.updateUser({ email: newEmail });
+      await client.auth.signOut({ scope: 'local' });
+      if (error) return response.status(400).json({ error: error.message });
+      return response.json({ confirmationRequired: true });
+    }
+    await db.prepare('UPDATE utilisateur SET email = ? WHERE id = ?').run(newEmail, request.userId);
+    return response.json({ confirmationRequired: false, user: await getUserProfile(request.userId) });
+  } catch (error) {
+    return response.status(401).json({ error: error.message || 'Impossible de confirmer votre identité.' });
+  }
+});
+
+app.post('/api/me/auth/password', authUser, async (request, response) => {
+  const { currentPassword, newPassword } = request.body;
+  if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+    return response.status(400).json({ error: 'Le nouveau mot de passe doit contenir entre 8 et 128 caractères.' });
+  }
+  const user = await db.prepare('SELECT id, email, mot_de_passe_hash, supabase_auth_id FROM utilisateur WHERE id = ?').get(request.userId);
+  try {
+    const client = await reauthenticateAccount(user, currentPassword);
+    if (client) {
+      const { error } = await client.auth.updateUser({ password: newPassword });
+      await client.auth.signOut({ scope: 'local' });
+      if (error) return response.status(400).json({ error: error.message });
+    }
+    await db.prepare('UPDATE utilisateur SET mot_de_passe_hash = ? WHERE id = ?')
+      .run(hashPassword(newPassword), request.userId);
+    response.json({ changed: true });
+  } catch (error) {
+    response.status(401).json({ error: error.message || 'Impossible de confirmer votre identité.' });
+  }
+});
+
+app.post('/api/me/sessions/sign-out-others', authUser, async (request, response) => {
+  const user = await db.prepare('SELECT id, email, mot_de_passe_hash, supabase_auth_id FROM utilisateur WHERE id = ?').get(request.userId);
+  try {
+    const client = await reauthenticateAccount(user, request.body.currentPassword);
+    if (client) {
+      const { error } = await client.auth.signOut({ scope: 'others' });
+      await client.auth.signOut({ scope: 'local' });
+      if (error) return response.status(502).json({ error: 'Supabase n’a pas pu fermer les autres sessions.' });
+    }
+    await db.prepare('DELETE FROM session WHERE utilisateur_id = ? AND token <> ?')
+      .run(request.userId, request.sessionToken);
+    for (const [token, session] of sessionCache) {
+      if (session.userId === request.userId && token !== request.sessionToken) sessionCache.delete(token);
+    }
+    response.json({ signedOutOthers: true });
+  } catch (error) {
+    response.status(401).json({ error: error.message || 'Impossible de confirmer votre identité.' });
+  }
 });
 
 app.get('/api/support/options', (_request, response) => {
@@ -1025,12 +1415,16 @@ app.delete('/api/me/favorite-providers/:providerId', authUser, async (request, r
 app.put('/api/me', authUser, async (request, response) => {
   const { prenom, nom, email, telephone, codePostal, photoUrl } = request.body;
   if (!prenom?.trim() || !nom?.trim() || !email?.trim()) return response.status(400).json({ error: 'Le prénom, le nom et l’adresse email sont requis.' });
+  const currentUser = await db.prepare('SELECT email FROM utilisateur WHERE id = ?').get(request.userId);
+  if (email.trim().toLowerCase() !== currentUser.email.toLowerCase()) {
+    return response.status(400).json({ error: 'Utilisez Connexion et sécurité pour demander le changement d’adresse e-mail.' });
+  }
   const validatedPhoto = validateProfilePhoto(photoUrl);
   if (validatedPhoto === undefined) return response.status(400).json({ error: 'La photo doit être au format JPG, PNG ou WebP et ne pas dépasser 2 Mo.' });
 
   try {
-    await db.prepare('UPDATE utilisateur SET prenom = ?, nom = ?, email = ?, telephone = ?, code_postal = ?, photo_url = ? WHERE id = ?').run(
-      prenom.trim(), nom.trim(), email.trim(), telephone?.trim() || null, codePostal?.trim() || null, validatedPhoto, request.userId,
+    await db.prepare('UPDATE utilisateur SET prenom = ?, nom = ?, telephone = ?, code_postal = ?, photo_url = ? WHERE id = ?').run(
+      prenom.trim(), nom.trim(), telephone?.trim() || null, codePostal?.trim() || null, validatedPhoto, request.userId,
     );
     const user = await getUserProfile(request.userId);
     response.json({ user });
@@ -1049,11 +1443,28 @@ app.put('/api/me', authUser, async (request, response) => {
 });
 
 app.delete('/api/me', authUser, async (request, response) => {
-  const linkedUser = await db.prepare('SELECT supabase_auth_id FROM utilisateur WHERE id = ?').get(request.userId);
+  if (request.body.confirmation !== 'SUPPRIMER') {
+    return response.status(400).json({ error: 'Saisissez SUPPRIMER pour confirmer la suppression du compte.' });
+  }
+  const linkedUser = await db.prepare('SELECT supabase_auth_id, email FROM utilisateur WHERE id = ?').get(request.userId);
+  const preferenceUserId = await ensureUserPreferences(request.userId);
+  const preferences = await db.prepare('SELECT newsletter_subscribed FROM user_preferences WHERE user_id = ?')
+    .get(preferenceUserId);
+  if (brevoConfiguration()) {
+    try {
+      await requestBrevo(`/contacts/${encodeURIComponent(linkedUser.email)}`, 'DELETE', undefined, true);
+    } catch (error) {
+      console.error('[account] Brevo contact removal failed.', error);
+      return response.status(502).json({ error: 'Le contact Brevo n’a pas pu être retiré; le compte n’a pas été supprimé. Réessayez plus tard.' });
+    }
+  } else if (preferences?.newsletter_subscribed) {
+    return response.status(503).json({ error: 'Le contact newsletter ne peut pas être retiré car Brevo n’est pas configuré; le compte n’a pas été supprimé.' });
+  }
   if (linkedUser?.supabase_auth_id && supabaseAuthEnabled) {
     const { error } = await createAdminClient().auth.admin.deleteUser(linkedUser.supabase_auth_id);
     if (error) return response.status(502).json({ error: 'Impossible de supprimer le compte Supabase.' });
   }
+  await db.prepare('DELETE FROM support_ticket WHERE requester_id = ?').run(request.userId);
   await db.prepare('DELETE FROM utilisateur WHERE id = ?').run(request.userId);
   for (const [token, session] of sessionCache) {
     if (session.userId === request.userId) sessionCache.delete(token);

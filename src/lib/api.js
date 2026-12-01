@@ -92,8 +92,43 @@ export function updateCurrentUser(payload) {
   return request('/me', { method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload) });
 }
 
-export function deleteCurrentUser() {
-  return request('/me', { method: 'DELETE', headers: authHeaders() });
+export function deleteCurrentUser(confirmation) {
+  return request('/me', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ confirmation }) });
+}
+
+export function getAccountSettings() {
+  return request('/me/settings', { headers: authHeaders() });
+}
+
+export function saveAccountSettings(payload) {
+  return request('/me/settings', { method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload) });
+}
+
+export function updateNewsletterSubscription(subscribed) {
+  return request('/me/newsletter', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ subscribed }) });
+}
+
+export function changeAccountEmail(email, currentPassword) {
+  return request('/me/auth/email', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ email, currentPassword }) });
+}
+
+export function changeAccountPassword(currentPassword, newPassword) {
+  return request('/me/auth/password', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ currentPassword, newPassword }) });
+}
+
+export function signOutOtherSessions(currentPassword) {
+  return request('/me/sessions/sign-out-others', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ currentPassword }) });
+}
+
+export function getMyDataExport() {
+  return request('/me/export', { headers: authHeaders() });
+}
+
+export function completeEmailChange(accessToken) {
+  return request('/auth/email-change/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ accessToken }),
+  });
 }
 
 export function getMyEvents() {

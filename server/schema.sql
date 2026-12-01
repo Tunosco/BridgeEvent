@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS utilisateur (
   mot_de_passe_hash TEXT NOT NULL,
   telephone TEXT UNIQUE,
   code_postal TEXT,
+  ville TEXT,
   supabase_auth_id TEXT,
   derniere_connexion TEXT,
   photo_url TEXT,
@@ -28,10 +29,34 @@ CREATE TABLE IF NOT EXISTS prestataire (
   siret TEXT,
   site_web TEXT,
   adresse_postale TEXT,
+  categorie_principale_id INTEGER,
   banniere_url TEXT,
   photo_url TEXT,
-  FOREIGN KEY (utilisateur_id) REFERENCES utilisateur(id) ON DELETE CASCADE
+  FOREIGN KEY (utilisateur_id) REFERENCES utilisateur(id) ON DELETE CASCADE,
+  FOREIGN KEY (categorie_principale_id) REFERENCES categorie_prestation(id) ON DELETE SET NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_preferences (
+  user_id INTEGER PRIMARY KEY,
+  newsletter_subscribed INTEGER NOT NULL DEFAULT 0 CHECK (newsletter_subscribed IN (0, 1)),
+  notify_provider_new_requests INTEGER NOT NULL DEFAULT 0 CHECK (notify_provider_new_requests IN (0, 1)),
+  notify_client_provider_reply INTEGER NOT NULL DEFAULT 0 CHECK (notify_client_provider_reply IN (0, 1)),
+  notify_client_event_reminders INTEGER NOT NULL DEFAULT 0 CHECK (notify_client_event_reminders IN (0, 1)),
+  provider_contact_visible INTEGER NOT NULL DEFAULT 0 CHECK (provider_contact_visible IN (0, 1)),
+  provider_published INTEGER NOT NULL DEFAULT 0 CHECK (provider_published IN (0, 1)),
+  provider_indexable INTEGER NOT NULL DEFAULT 0 CHECK (provider_indexable IN (0, 1)),
+  provider_paused INTEGER NOT NULL DEFAULT 0 CHECK (provider_paused IN (0, 1)),
+  provider_accepting_quotes INTEGER NOT NULL DEFAULT 0 CHECK (provider_accepting_quotes IN (0, 1)),
+  satisfaction_contact INTEGER NOT NULL DEFAULT 0 CHECK (satisfaction_contact IN (0, 1)),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES utilisateur(id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER IF NOT EXISTS utilisateur_create_preferences
+AFTER INSERT ON utilisateur
+BEGIN
+  INSERT OR IGNORE INTO user_preferences (user_id) VALUES (NEW.id);
+END;
 
 CREATE TABLE IF NOT EXISTS favori_prestataire (
   client_id INTEGER NOT NULL,
@@ -231,6 +256,7 @@ INSERT OR IGNORE INTO type_evenement (libelle) VALUES
 INSERT OR IGNORE INTO categorie_prestation (libelle) VALUES
   ('Traiteur'), ('Photographie'), ('Décoration'), ('Musique'), ('Lieu de réception'),
   ('Animateur'), ('Organisation'), ('Location de mobilier');
+
 
 -- Journal des appels IA (sans contenu des messages) ; sert aussi de limite de débit.
 CREATE TABLE IF NOT EXISTS ai_usage (

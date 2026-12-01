@@ -16,7 +16,7 @@ const ProviderDirectory = lazy(() => import('./components/ProviderDirectory'));
 const ProviderSpace = lazy(() => import('./components/ProviderSpace'));
 const Messaging = lazy(() => import('./components/Messaging'));
 const SubscriptionPlans = lazy(() => import('./components/SubscriptionPlans'));
-import { completeEmailConfirmation, completeGoogleAuth, getCurrentUser, getMyEvents } from './lib/api';
+import { completeEmailChange, completeEmailConfirmation, completeGoogleAuth, getCurrentUser, getMyEvents } from './lib/api';
 import ClientEmptyState from './components/ClientEmptyState';
 import { LanguageProvider, translate } from './lib/i18n';
 import CookieConsent, { STORAGE_KEY as COOKIE_PREFERENCES_KEY } from './components/CookieConsent';
@@ -39,12 +39,14 @@ import './styles/visuel-reference.css';
 import './styles/visuel-final.css';
 import './styles/cookie-consent.css';
 import './styles/support.css';
+import './styles/settings.css';
 
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [contactType, setContactType] = useState(null);
   const [user, setUser] = useState(null);
-  const [page, setPage] = useState('home');
+  const [page, setPage] = useState(() => window.location.pathname === '/parametres' ? 'settings' : 'home');
+  const [cookieManagerRequest, setCookieManagerRequest] = useState(0);
   const [openCreateEventOnEvents, setOpenCreateEventOnEvents] = useState(false);
   const [createEventRequestId, setCreateEventRequestId] = useState(0);
   const [eventDraftDate, setEventDraftDate] = useState('');
@@ -70,6 +72,13 @@ export default function App() {
   const authRequestVersion = useRef(0);
   // sessionStorage : survit à la redirection de la connexion Google.
   const PENDING_EVENT_CREATE_KEY = 'bridgeevent_pending_event_create';
+  useEffect(() => {
+    const expectedPath = page === 'settings' ? '/parametres' : '/';
+    if (window.location.pathname !== expectedPath) {
+      window.history.replaceState(window.history.state, '', expectedPath);
+    }
+  }, [page]);
+
   useEffect(() => {
     document.body.classList.toggle('homeheader', page === 'home');
     document.body.classList.toggle('ux-workspace', WORKSPACE_PAGES.has(page));
@@ -207,7 +216,8 @@ export default function App() {
     getCurrentUser().then((currentUser) => {
       if (authRequestVersion.current !== requestVersion) return;
       setUser(currentUser);
-      if (currentUser) navigateToAccountHome(currentUser);
+      if (currentUser && window.location.pathname !== '/parametres') navigateToAccountHome(currentUser);
+      if (!currentUser && window.location.pathname === '/parametres') setPage('home');
     });
   }, []);
 
@@ -245,6 +255,7 @@ export default function App() {
       }
     }
     const accessToken = confirmationParams.get('access_token');
+    const confirmationType = confirmationParams.get('type');
     const authError = confirmationParams.get('error') || queryParams.get('error');
     if (confirmationHandled.current || (!accessToken && !authError)) return;
     confirmationHandled.current = true;
@@ -252,8 +263,21 @@ export default function App() {
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}`);
     setShowIntro(false);
 
-    if (!accessToken || confirmationParams.get('type') !== 'signup') {
+    if (!accessToken || !['signup', 'email_change'].includes(confirmationType)) {
       setAuthNotice({ message: 'Le lien de confirmation est invalide ou a expiré. Demandez un nouveau lien.', type: 'error' });
+      return;
+    }
+
+    if (confirmationType === 'email_change') {
+      setAuthNotice({ message: 'Vérification de la nouvelle adresse…', type: 'pending' });
+      completeEmailChange(accessToken)
+        .then(({ token, user: updatedUser }) => {
+          authRequestVersion.current += 1;
+          localStorage.setItem('bridgeevent_token', token);
+          setUser(updatedUser);
+          setAuthNotice({ message: 'Votre nouvelle adresse e-mail est confirmée.', type: 'success' });
+        })
+        .catch((confirmationError) => setAuthNotice({ message: confirmationError.message, type: 'error' }));
       return;
     }
 
@@ -375,7 +399,12 @@ export default function App() {
         ) : page === 'profile-edit' && user ? (
           <ProfileEdit user={user} onUserUpdated={setUser} onDirtyChange={setProfileEditDirty} />
         ) : page === 'settings' && user ? (
-          <Settings onDeleted={handleLoggedOut} />
+          <Settings
+            user={user}
+            onUserUpdated={setUser}
+            onDeleted={handleLoggedOut}
+            onManageCookies={() => setCookieManagerRequest((request) => request + 1)}
+          />
         ) : (
           <HomePage
             language={language}
@@ -417,7 +446,7 @@ export default function App() {
             </section>
           </div>
         )}
-      </div><nav><button onClick={() => setPage('history')}>{translate('Notre histoire', language)}</button><button onClick={() => setPage('contact')}>{translate('Contact', language)}</button><button onClick={() => setPage('subscriptions')}>{translate('Abonnements', language)}</button><button onClick={handleProviderSpaceClick}>{translate('Espace prestataire', language)}</button><button onClick={() => setContactType('connexion')}>{translate('Connexion', language)}</button></nav><small>{translate('Vos événements, simplement', language)}</small><CookieConsent onAnalyticsChange={setAnalyticsConsent} /></footer>
+      </div><nav><button onClick={() => setPage('history')}>{translate('Notre histoire', language)}</button><button onClick={() => setPage('contact')}>{translate('Contact', language)}</button><button onClick={() => setPage('subscriptions')}>{translate('Abonnements', language)}</button><button onClick={handleProviderSpaceClick}>{translate('Espace prestataire', language)}</button><button onClick={() => setContactType('connexion')}>{translate('Connexion', language)}</button></nav><small>{translate('Vos événements, simplement', language)}</small><CookieConsent onAnalyticsChange={setAnalyticsConsent} openRequest={cookieManagerRequest} /></footer>
       {page === 'home' && <div className="home-bottom-stripe" aria-hidden="true" />}
       {contactType && <ContactModal type={contactType} user={user} onAuthenticated={handleAuthenticated} onLoggedOut={handleLoggedOut} onClose={() => {
         sessionStorage.removeItem(PENDING_EVENT_CREATE_KEY);

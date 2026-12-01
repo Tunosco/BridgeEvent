@@ -114,6 +114,7 @@ export async function initializeDatabase() {
 	const userColumns = sqlite.prepare('PRAGMA table_info(utilisateur)').all().map((column) => column.name);
 	if (!userColumns.includes('prenom')) sqlite.exec('ALTER TABLE utilisateur ADD COLUMN prenom TEXT');
 	if (!userColumns.includes('code_postal')) sqlite.exec('ALTER TABLE utilisateur ADD COLUMN code_postal TEXT');
+	if (!userColumns.includes('ville')) sqlite.exec('ALTER TABLE utilisateur ADD COLUMN ville TEXT');
 	if (!userColumns.includes('supabase_auth_id')) sqlite.exec('ALTER TABLE utilisateur ADD COLUMN supabase_auth_id TEXT');
 	if (!userColumns.includes('derniere_connexion')) sqlite.exec('ALTER TABLE utilisateur ADD COLUMN derniere_connexion TEXT');
 	if (!userColumns.includes('photo_url')) sqlite.exec('ALTER TABLE utilisateur ADD COLUMN photo_url TEXT');
@@ -193,6 +194,11 @@ export async function initializeDatabase() {
 	for (const column of ['siret', 'site_web', 'adresse_postale', 'banniere_url', 'photo_url']) {
 		if (!providerColumns.includes(column)) sqlite.exec(`ALTER TABLE prestataire ADD COLUMN ${column} TEXT`);
 	}
+	if (!providerColumns.includes('categorie_principale_id')) sqlite.exec('ALTER TABLE prestataire ADD COLUMN categorie_principale_id INTEGER');
+	sqlite.exec(`INSERT OR IGNORE INTO user_preferences (user_id)
+		SELECT id FROM utilisateur`);
+	sqlite.exec(`UPDATE user_preferences SET provider_published = 1
+		WHERE user_id IN (SELECT utilisateur_id FROM prestataire)`);
 	sqlite.exec(`CREATE TABLE IF NOT EXISTS avis_prestataire (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		prestataire_id INTEGER NOT NULL,

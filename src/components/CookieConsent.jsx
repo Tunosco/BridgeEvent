@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const STORAGE_KEY = 'bridgeevent_cookie_preferences_v1';
 
@@ -26,11 +26,19 @@ function savePreferences(preferences) {
   }));
 }
 
-export default function CookieConsent({ onAnalyticsChange }) {
+export default function CookieConsent({ onAnalyticsChange, openRequest = 0 }) {
   const [preferences, setPreferences] = useState(() => readPreferences() || defaultPreferences);
   const [visible, setVisible] = useState(() => readPreferences() === null);
   const [customizing, setCustomizing] = useState(false);
   const [hasSavedPreferences, setHasSavedPreferences] = useState(() => readPreferences() !== null);
+
+  useEffect(() => {
+    if (!openRequest) return;
+    setPreferences(readPreferences() || defaultPreferences);
+    setCustomizing(true);
+    setVisible(true);
+    setHasSavedPreferences(readPreferences() !== null);
+  }, [openRequest]);
 
   const closeWith = (nextPreferences) => {
     savePreferences(nextPreferences);

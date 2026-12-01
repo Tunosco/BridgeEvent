@@ -40,7 +40,7 @@ Après chaque mise en production sur `https://app.bridgeevent.fr/`, ajoute cette
 4. Récupère `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` et `SUPABASE_SECRET_KEY` dans **Project Settings > API Keys**. La clé secrète reste côté serveur et ne doit jamais être ajoutée au frontend.
 5. Dans **Database > Settings > SSL Configuration**, télécharge le certificat CA du projet et place-le à la racine sous `prod-ca-2021.crt`. Garde `SUPABASE_DB_SSL_CA_PATH=./prod-ca-2021.crt`; le serveur vérifie strictement le certificat TLS. Le certificat CA est public, mais le mot de passe et `SUPABASE_SECRET_KEY` ne le sont pas.
 6. Pour activer Google, configure le fournisseur **Google** dans **Authentication > Sign In / Providers**, avec les scopes `email` et `profile`. Ajoute `https://app.bridgeevent.fr/api/auth/google/callback` et l’URL locale de callback dans les URL de redirection autorisées, puis définis `SUPABASE_GOOGLE_REDIRECT_URL` sur l’URL de callback utilisée par le serveur. En production, configure aussi `PUBLIC_APP_URL=https://app.bridgeevent.fr` (ou `FRONTEND_URL`) dans les variables du déploiement ; sinon le serveur utilise l’URL locale par défaut. L’application Google doit être publiée en mode **Production** pour autoriser les utilisateurs externes.
-6. Déploie le schéma avec la migration unique : exécute `npx supabase login` une fois, puis `npx supabase link --project-ref idodgrqwbrhouzdunqrk` et `npx supabase db push`. Cette migration consolidée est destinée à une base neuve; pour une base ayant déjà appliqué les migrations précédentes, conserve son historique et ne remplace pas les migrations déjà déployées. Le CLI peut demander le mot de passe PostgreSQL; ne le passe pas en clair dans la ligne de commande.
+6. Déploie les migrations en attente : exécute `npx supabase login` une fois, puis `npx supabase link --project-ref idodgrqwbrhouzdunqrk` et `npx supabase db push`. Pour une base ayant déjà appliqué des migrations, conserve son historique et ne remplace pas les migrations déjà déployées. Le CLI peut demander le mot de passe PostgreSQL; ne le passe pas en clair dans la ligne de commande.
 7. Lance `npm run server`. L'API vérifie la connexion à Supabase mais ne crée plus de tables au démarrage.
 8. Dans un autre terminal, lance `npm run dev` pour ouvrir l'application sur `http://localhost:5173`.
 
@@ -57,6 +57,14 @@ Pour Brevo, le projet hébergé utilise **Enable custom SMTP**, serveur `smtp-re
 Dans le projet hébergé, **Authentication > SMTP Settings** doit avoir **Enable custom SMTP** activé. Le SMTP par défaut de Supabase est limité aux adresses autorisées de l'équipe du projet et à un faible quota; il convient aux essais, pas à la production. Ne mets jamais le SMTP login, la SMTP key ni d'autres identifiants dans le frontend ou le dépôt. Après inscription, l'utilisateur doit ouvrir le lien reçu avant de pouvoir se connecter.
 
 Le serveur impose cette confirmation par défaut lorsque Supabase est configuré (`AUTH_REQUIRE_EMAIL_CONFIRMATION=true`). Si Supabase est indisponible ou si l'envoi échoue, l'inscription est refusée explicitement : elle ne bascule pas vers un compte local sans confirmation.
+
+### Paramètres du compte et newsletter
+
+La page `/parametres` utilise la session API BridgeEvent. Les préférences sont conservées dans `user_preferences` avec une ligne créée à l'inscription Supabase, et chaque accès via l'API est limité à l'identifiant Supabase associé au compte connecté.
+
+Pour activer la newsletter, configure côté serveur `BREVO_API_KEY` et `BREVO_NEWSLETTER_LIST_ID`. Pour synchroniser les désinscriptions venant de Brevo, configure un webhook marketing sur `POST /api/brevo/webhook`, sélectionne l'événement `unsubscribe` et configure sa clé partagée dans `BREVO_WEBHOOK_SECRET`. Ces secrets ne doivent jamais être ajoutés au frontend.
+
+Les demandes de devis, les devis acceptés/signés et les factures ne sont pas modélisés actuellement. Les commandes de paramètres dépendant de ces événements restent désactivées et sont expliquées dans l'interface; aucun historique de devis ou de conservation n'est supposé.
 
 La connexion Google utilise `state` et PKCE. Le serveur vérifie le jeton Supabase côté serveur avant de créer la session BridgeEvent et relie un compte classique existant lorsque l’adresse e-mail correspond. Les données Google utilisées sont limitées au nom et à l’adresse e-mail ; elles doivent être mentionnées dans la politique de confidentialité RGPD du site.
 
