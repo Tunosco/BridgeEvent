@@ -48,6 +48,7 @@ const copy = {
     findProvider: 'Trouver un prestataire',
     exploreProviders: 'Explorer les prestataires',
     home: 'Accueil',
+    subscriptions: 'Abonnement',
   },
   en: {
     clientSpace: 'Client space',
@@ -73,6 +74,7 @@ const copy = {
     findProvider: 'Find a provider',
     exploreProviders: 'Explore providers',
     home: 'Home',
+    subscriptions: 'Subscription',
   },
   it: {
     clientSpace: 'Spazio clienti',
@@ -98,6 +100,7 @@ const copy = {
     findProvider: 'Trova un fornitore',
     exploreProviders: 'Esplora i fornitori',
     home: 'Home',
+    subscriptions: 'Abbonamento',
   },
 };
 
@@ -122,6 +125,7 @@ export default function WorkspaceShell({ role = 'client', active, onNavigate, on
       ['followup', text.followup, 'trend'],
       ['messages', text.messages, 'message'],
       ['reviews', text.reviews, 'star'],
+      ['subscriptions', text.subscriptions, 'wallet'],
     ]
     : [
       ...(showEvents ? [['events', text.myEvents, 'calendar']] : []),
@@ -133,6 +137,7 @@ export default function WorkspaceShell({ role = 'client', active, onNavigate, on
       ['reservations', text.reservations, 'check'],
       ['messages', text.messages, 'message'],
       ['calendar', text.myCalendar, 'calendar'],
+      ['subscriptions', text.subscriptions, 'wallet'],
     ];
 
   return (

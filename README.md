@@ -62,6 +62,18 @@ La connexion Google utilise `state` et PKCE. Le serveur vérifie le jeton Supaba
 
 Le fallback local après une erreur Supabase est désactivé par défaut. Pour un développement hors production uniquement, active-le explicitement avec `AUTH_ALLOW_LOCAL_FALLBACK=true`; ne configure jamais cette option en production.
 
+## Suggestions automatiques (IA)
+
+Tous les appels au modèle passent par l'API (`server/ai/`) ; la clé n'est jamais envoyée au navigateur. Le fournisseur est isolé dans `server/ai/provider.js`.
+
+| Variable | Rôle |
+|---|---|
+| `AI_API_KEY` | Clé API du fournisseur (serveur uniquement, Vercel > Environment Variables) |
+| `AI_MODEL` | Facultatif, modèle utilisé (par défaut `mistral-small-latest`) |
+| `AI_HOURLY_LIMIT` | Facultatif, nombre d'appels par utilisateur et par heure (par défaut 30) |
+
+Sans `AI_API_KEY`, chaque fonction affiche son repli sans IA. Les appels sont journalisés dans `ai_usage` (utilisateur, fonction, statut, date), sans le contenu des messages. Tests : `npm test`.
+
 ## Schéma
 
 Le schéma SQLite local reste défini dans `server/schema.sql`. Le schéma PostgreSQL en ligne est géré par l'unique migration du dossier `supabase/migrations/`; elle active RLS sans politiques publiques et ajoute les types/catégories de référence. Les deux variantes couvrent :

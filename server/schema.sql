@@ -229,4 +229,15 @@ INSERT OR IGNORE INTO type_evenement (libelle) VALUES
   ('Mariage'), ('Anniversaire'), ('Séminaire'), ('Soirée d’entreprise'), ('Baptême');
 
 INSERT OR IGNORE INTO categorie_prestation (libelle) VALUES
-  ('Traiteur'), ('Photographie'), ('Décoration'), ('Musique'), ('Lieu de réception');
+  ('Traiteur'), ('Photographie'), ('Décoration'), ('Musique'), ('Lieu de réception'),
+  ('Animateur'), ('Organisation'), ('Location de mobilier');
+
+-- Journal des appels IA (sans contenu des messages) ; sert aussi de limite de débit.
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  utilisateur_id INTEGER NOT NULL REFERENCES utilisateur(id) ON DELETE CASCADE,
+  fonction TEXT NOT NULL,
+  statut TEXT NOT NULL CHECK (statut IN ('ok', 'invalide', 'erreur')),
+  date_creation TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_usage_user_date_idx ON ai_usage (utilisateur_id, date_creation);

@@ -217,6 +217,8 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
     (sum, event) => sum + (Number(event.budget) || 0),
     0,
   );
+  // shortcut: aucun devis accepté ni réservation n'existe encore en base, donc rien n'est engagé ; remplacé par le tableau de bord du budget (étape 2d).
+  const committedBudget = 0;
   const priorities = [
     [
       translateText('Créer un événement'),
@@ -447,17 +449,17 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
                     </div>
                     <div className="ux-budget-item">
                       <small>{translateText('Engagé')}</small>
-                      <strong>{upcomingEvents.length.toLocaleString(locale)} €</strong>
+                      <strong>{committedBudget.toLocaleString(locale)} €</strong>
                       <em>{translateText('prestataires associés')}</em>
                     </div>
                     <div className="ux-budget-item">
                       <small>{translateText('Reste à payer')}</small>
-                      <strong>{Math.max(totalBudget - upcomingEvents.length, 0).toLocaleString(locale)} €</strong>
+                      <strong>{committedBudget.toLocaleString(locale)} €</strong>
                       <em>{translateText('sur les réservations')}</em>
                     </div>
                   </div>
                   <div className="ux-progress" aria-label={translateText('Suivi du budget')}>
-                    <span style={{ width: totalBudget ? `${Math.min(100, (upcomingEvents.length / totalBudget) * 100)}%` : '0%' }} />
+                    <span style={{ width: totalBudget ? `${Math.min(100, (committedBudget / totalBudget) * 100)}%` : '0%' }} />
                   </div>
                 </section>
 

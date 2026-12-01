@@ -15,6 +15,7 @@ const MyEvents = lazy(() => import('./components/MyEvents'));
 const ProviderDirectory = lazy(() => import('./components/ProviderDirectory'));
 const ProviderSpace = lazy(() => import('./components/ProviderSpace'));
 const Messaging = lazy(() => import('./components/Messaging'));
+const SubscriptionPlans = lazy(() => import('./components/SubscriptionPlans'));
 import { completeEmailConfirmation, completeGoogleAuth, getCurrentUser, getMyEvents } from './lib/api';
 import ClientEmptyState from './components/ClientEmptyState';
 import { LanguageProvider, translate } from './lib/i18n';
@@ -189,6 +190,7 @@ export default function App() {
         profile: 'profile',
         'profile-edit': 'profile-edit',
         settings: 'settings',
+        subscriptions: 'subscriptions',
       };
       setClientSection(section === 'home' ? 'overview' : section);
       setProviderDirectoryFavoritesOnly(section === 'favorites');
@@ -338,7 +340,7 @@ export default function App() {
         ) : page === 'support-admin' && user?.isAdmin ? (
           <SupportAdmin user={user} />
         ) : page === 'provider' ? (
-          <ProviderSpace user={user} section={providerSection} onNavigateSection={handleAccountSection} isAuthenticated={Boolean(user)} onAuth={(type) => setContactType(type)} onBack={() => navigateToAccountHome()} onFindProviders={() => handleProviderSearch('')} />
+          <ProviderSpace user={user} section={providerSection} onNavigateSection={handleAccountSection} isAuthenticated={Boolean(user)} onAuth={(type) => setContactType(type)} onBack={() => navigateToAccountHome()} onFindProviders={() => handleProviderSearch('')} onContact={() => setPage('contact')} />
         ) : page === 'providers' ? (
           <ProviderDirectory searchQuery={providerSearchQuery} initialFilters={providerSearchFilters} favoritesOnly={providerDirectoryFavoritesOnly} isAuthenticated={Boolean(user)} onRequireAuth={() => setContactType('connexion')} onNavigateSection={handleAccountSection} onBack={() => navigateToAccountHome()} />
         ) : page === 'events' && user ? (
@@ -359,6 +361,18 @@ export default function App() {
               <Messaging user={user} />
             </WorkspaceShell>
           </main>
+        ) : page === 'subscriptions' ? (
+          user && user.typeUtilisateur !== 'prestataire' ? (
+            <main className="my-events-page">
+              <WorkspaceShell role="client" active="subscriptions" showEvents={clientEventCount !== null && clientEventCount > 1} onNavigate={handleAccountSection} onFindProviders={() => handleProviderSearch('')} onHome={() => navigateToAccountHome()} language={language}>
+                <SubscriptionPlans initialAudience="client" onContact={() => setPage('contact')} />
+              </WorkspaceShell>
+            </main>
+          ) : (
+            <main>
+              <SubscriptionPlans showAudienceSwitch initialAudience={user?.typeUtilisateur === 'prestataire' ? 'provider' : 'client'} onContact={() => setPage('contact')} />
+            </main>
+          )
         ) : page === 'profile' && user ? (
           <Profile user={user} onBack={() => navigateToAccountHome()} onEdit={() => handleAccountSection('profile-edit')} />
         ) : page === 'profile-edit' && user ? (
@@ -406,7 +420,7 @@ export default function App() {
             </section>
           </div>
         )}
-      </div><nav><button onClick={() => setPage('history')}>{translate('Notre histoire', language)}</button><button onClick={() => setPage('contact')}>{translate('Contact', language)}</button><button onClick={handleProviderSpaceClick}>{translate('Espace prestataire', language)}</button><button onClick={() => setContactType('connexion')}>{translate('Connexion', language)}</button></nav><small>{translate('Vos événements, simplement', language)}</small><CookieConsent onAnalyticsChange={setAnalyticsConsent} /></footer>
+      </div><nav><button onClick={() => setPage('history')}>{translate('Notre histoire', language)}</button><button onClick={() => setPage('contact')}>{translate('Contact', language)}</button><button onClick={() => setPage('subscriptions')}>{translate('Abonnements', language)}</button><button onClick={handleProviderSpaceClick}>{translate('Espace prestataire', language)}</button><button onClick={() => setContactType('connexion')}>{translate('Connexion', language)}</button></nav><small>{translate('Vos événements, simplement', language)}</small><CookieConsent onAnalyticsChange={setAnalyticsConsent} /></footer>
       {page === 'home' && <div className="home-bottom-stripe" aria-hidden="true" />}
       {contactType && <ContactModal type={contactType} user={user} onAuthenticated={handleAuthenticated} onLoggedOut={handleLoggedOut} onClose={() => {
         if (contactType === 'event-auth-required') eventCreationPendingAuth.current = false;

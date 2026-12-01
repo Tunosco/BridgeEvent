@@ -1,0 +1,34 @@
+/* Bloc de brouillon (AiDraft) : filet fin, angles droits, pas d'ombre ni de dégradé. */
+.ai-draft {
+  border: 1px solid var(--ux-line);
+  border-radius: 0;
+  background: #fff;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.ai-draft-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.ai-draft textarea {
+  width: 100%;
+  border: 1px solid var(--ux-line);
+  border-radius: 0;
+  font: inherit;
+  padding: 10px;
+}
+
+.ai-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-draft-note {
+  color: var(--ux-muted);
+  font-size: 0.8rem;
+  margin: 0;
+}

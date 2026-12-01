@@ -1,0 +1,131 @@
+/* Formules d'abonnement : filets fins, angles droits, une seule couleur d'accent, chiffres en Jost. */
+.subscription-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 40px 20px 64px;
+  display: grid;
+  gap: 28px;
+}
+
+.subscription-heading h1 {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 500;
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  margin: 0 0 8px;
+  color: var(--eb-ink);
+}
+
+.subscription-heading p {
+  margin: 0;
+  color: var(--eb-muted);
+}
+
+.subscription-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.subscription-toggle {
+  display: inline-flex;
+  border: 1px solid var(--eb-line);
+}
+
+.subscription-toggle button {
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  color: var(--eb-ink);
+  font: inherit;
+  padding: 9px 16px;
+  cursor: pointer;
+}
+
+.subscription-toggle button + button {
+  border-left: 1px solid var(--eb-line);
+}
+
+/* Le bouton actif porte la classe maison « primary » (fond rouge vin, texte blanc) ; on garde la casse et la taille des voisins. */
+#app .subscription-toggle button.primary {
+  background: var(--eb-wine);
+  color: #fff;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: inherit;
+}
+
+.subscription-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  border-top: 1px solid var(--eb-line);
+  border-left: 1px solid var(--eb-line);
+}
+
+.subscription-plan {
+  border-right: 1px solid var(--eb-line);
+  border-bottom: 1px solid var(--eb-line);
+  background: #fff;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.subscription-plan h2 {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 600;
+  font-size: 1.6rem;
+  margin: 0;
+}
+
+.subscription-price {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: 'Jost', sans-serif;
+}
+
+.subscription-price strong {
+  font-size: 2.2rem;
+  font-weight: 500;
+  color: var(--eb-wine);
+}
+
+.subscription-price span,
+.subscription-billing {
+  color: var(--eb-muted);
+  font-size: 0.9rem;
+}
+
+.subscription-billing {
+  margin: 0;
+  min-height: 2.6em;
+}
+
+.subscription-perks {
+  list-style: none;
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--eb-line);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  flex: 1;
+}
+
+.subscription-perks small {
+  display: block;
+  color: var(--eb-muted);
+  font-size: 0.78rem;
+}
+
+.subscription-plan .button {
+  align-self: flex-start;
+}
+
+.subscription-note {
+  margin: 0;
+  color: var(--eb-muted);
+  font-size: 0.85rem;
+}
