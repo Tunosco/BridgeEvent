@@ -75,7 +75,6 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
           nom: result.user.nom || '',
           ville: result.user.ville || '',
         });
-        setEmailForm((current) => ({ ...current, email: result.user.email || '' }));
         setProvider({
           zones: result.provider?.zonesIntervention || '',
           categoriePrincipaleId: result.provider?.categoriePrincipaleId ? String(result.provider.categoriePrincipaleId) : '',
@@ -90,11 +89,6 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
-
-  const updateForm = (setter) => (event) => {
-    const { name, value } = event.target;
-    setter((current) => ({ ...current, [name]: value }));
-  };
 
   const saveSettings = async (event) => {
     event.preventDefault();
@@ -146,7 +140,7 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
     setFeedback({});
     try {
       const result = await changeAccountEmail(emailForm.email, emailForm.currentPassword);
-      setEmailForm((current) => ({ ...current, currentPassword: '' }));
+      setEmailForm({ email: '', currentPassword: '' });
       if (result.confirmationRequired) {
         setFeedback({ email: { message: 'Un lien de confirmation a été envoyé. La nouvelle adresse sera utilisée après confirmation.' } });
       } else {
@@ -247,40 +241,37 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
 
   return (
     <main className="settings-page">
-      <header className="settings-heading">
-        <p className="settings-eyebrow">Mon compte</p>
-        <h1>Paramètres</h1>
-        <p className="settings-heading-description">Gérez vos accès, vos données et vos préférences.</p>
-      </header>
       <div className="settings-layout">
-        <nav className="settings-sidebar" aria-label="Sections des paramètres">
-          {sections.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              className={activeSection === section.id ? 'is-active' : ''}
-              aria-current={activeSection === section.id ? 'page' : undefined}
-              onClick={() => { setActiveSection(section.id); setFeedback({}); }}
-            >
-              {section.label}
-            </button>
-          ))}
-        </nav>
+        <div className="settings-navigation">
+          <h1 className="settings-title">Paramètres</h1>
+          <nav className="settings-sidebar" aria-label="Sections des paramètres">
+            {sections.map((section) => (
+              <button
+                key={section.id}
+                type="button"
+                className={activeSection === section.id ? 'is-active' : ''}
+                aria-current={activeSection === section.id ? 'page' : undefined}
+                onClick={() => { setActiveSection(section.id); setFeedback({}); }}
+              >
+                {section.label}
+              </button>
+            ))}
+          </nav>
+        </div>
         <section className="settings-content" aria-live="polite">
           {activeSection === 'security' && (
             <div className="settings-section">
               <h2>Connexion et sécurité</h2>
-              <p className="settings-intro">Les changements sensibles nécessitent votre mot de passe actuel.</p>
-              <form className="settings-form-block" onSubmit={handleEmailSubmit}>
+              <form className="settings-form-block" autoComplete="off" onSubmit={handleEmailSubmit}>
                 <h3>Adresse e-mail</h3>
                 <p>La nouvelle adresse ne sera utilisée qu’après confirmation par e-mail.</p>
                 <label>Adresse actuelle<input value={user?.email || ''} readOnly /></label>
-                <label>Nouvelle adresse<input type="email" name="email" autoComplete="off" value={emailForm.email} onChange={updateForm(setEmailForm)} required /></label>
+                <label>Nouvelle adresse<input type="email" autoComplete="off" value={emailForm.email} onChange={(event) => setEmailForm((current) => ({ ...current, email: event.target.value }))} required /></label>
                 <label>Mot de passe actuel<input type="password" autoComplete="off" value={emailForm.currentPassword} onChange={(event) => setEmailForm((current) => ({ ...current, currentPassword: event.target.value }))} required /></label>
                 <Notice {...feedback.email} />
                 <button className="settings-button" type="submit">Demander le changement</button>
               </form>
-              <form className="settings-form-block" onSubmit={handlePasswordSubmit}>
+              <form className="settings-form-block" autoComplete="off" onSubmit={handlePasswordSubmit}>
                 <h3>Mot de passe</h3>
                 <label>Mot de passe actuel<input type="password" autoComplete="off" value={passwordForm.currentPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))} required /></label>
                 <label>Nouveau mot de passe<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={passwordForm.newPassword} onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))} required /></label>
@@ -293,7 +284,7 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
                 <p>Ferme les autres sessions BridgeEvent et Supabase. Votre session actuelle reste ouverte.</p>
                 <Notice {...feedback.sessions} />
                 <button
-                  className="settings-button settings-button-secondary"
+                  className="settings-button settings-button-secondary settings-sign-out-button"
                   type="button"
                   onClick={() => {
                     setOtherSessionsPassword('');
@@ -345,31 +336,22 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
           {activeSection === 'notifications' && (
             <div className="settings-section">
               <h2>Notifications</h2>
-              <p className="settings-intro">Les e-mails nécessaires à la sécurité et à la confirmation du compte restent obligatoires.</p>
-              <div className="settings-setting">
-                <Switch checked={true} onChange={() => {}} disabled label="Sécurité et confirmation du compte" />
-                <p>Les confirmations d’adresse et les alertes de sécurité ne peuvent pas être désactivées ici.</p>
-              </div>
               {isProvider ? (
                 <div className="settings-setting">
                   <Switch checked={false} onChange={() => {}} disabled label="Nouvelle demande de devis" />
-                  <p>Non disponible : le modèle ne contient pas de demande de devis.</p>
                 </div>
               ) : (
                 <>
                   <div className="settings-setting">
                     <Switch checked={false} onChange={() => {}} disabled label="Réponse d’un prestataire" />
-                    <p>Les conversations existent, mais aucun envoi d’e-mail de notification n’est configuré.</p>
                   </div>
                   <div className="settings-setting">
                     <Switch checked={false} onChange={() => {}} disabled label="Rappel avant l’événement" />
-                    <p>Aucun service de rappel planifié n’est en place.</p>
                   </div>
                 </>
               )}
               <div className="settings-setting">
                 <Switch checked={preferences.newsletter_subscribed} onChange={handleNewsletterChange} disabled={newsletterBusy} label="Recevoir la newsletter BridgeEvent" />
-                <p>Cette option concerne uniquement la newsletter, pas les e-mails de compte.</p>
                 <Notice {...feedback.newsletter} />
               </div>
             </div>
@@ -438,7 +420,7 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
 
       {otherSessionsOpen && (
         <div className="settings-dialog-backdrop">
-          <form className="settings-dialog" onSubmit={handleOtherSessions} role="dialog" aria-modal="true" aria-labelledby="other-sessions-heading">
+          <form className="settings-dialog" autoComplete="off" onSubmit={handleOtherSessions} role="dialog" aria-modal="true" aria-labelledby="other-sessions-heading">
             <h2 id="other-sessions-heading">Déconnexion des autres appareils</h2>
             <p>Saisissez votre mot de passe pour fermer toutes les autres sessions.</p>
             <label htmlFor="other-sessions-password">Mot de passe actuel</label>

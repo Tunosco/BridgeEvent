@@ -1,29 +1,14 @@
 .settings-page {
   min-height: calc(100vh - 155px);
-  max-width: 1440px;
+  max-width: 1660px;
   margin: 0 auto;
-  padding: 24px clamp(20px, 3.4vw, 54px) 55px;
+  padding: 24px clamp(20px, 2vw, 32px) 55px;
   background: var(--ux-paper);
   color: var(--ux-text);
   font: 13px/1.55 var(--ux-sans);
 }
 
-.settings-heading {
-  max-width: none;
-  margin: 0 0 28px;
-  text-align: left;
-}
-
-.settings-heading .settings-eyebrow {
-  margin: 0 0 8px;
-  color: var(--ux-wine);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 1.8px;
-  text-transform: uppercase;
-}
-
-.settings-heading h1,
+.settings-title,
 .settings-content h2,
 .settings-content h3,
 .settings-dialog h2 {
@@ -32,32 +17,30 @@
   font-weight: 400;
 }
 
-.settings-heading h1 {
-  margin: 6px 0 9px;
-  font-size: clamp(32px, 3.4vw, 46px);
+.settings-title {
+  margin: 0 0 20px;
+  font-size: clamp(32px, 3.4vw, 42px);
   letter-spacing: -.4px;
   line-height: 1.1;
 }
 
-.settings-heading .settings-heading-description {
-  margin: 0;
-  color: var(--ux-muted);
-  font-size: 12px;
-}
-
 .settings-layout {
   display: grid;
-  grid-template-columns: minmax(170px, 190px) minmax(0, 1fr);
+  grid-template-columns: minmax(190px, 220px) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
 
-.settings-sidebar {
-  display: grid;
+.settings-navigation {
   position: sticky;
   top: 20px;
+  align-self: start;
+  min-width: 0;
+}
+
+.settings-sidebar {
+  display: grid;
   gap: 5px;
-  padding: 8px 0;
 }
 
 .settings-sidebar button {
@@ -67,8 +50,8 @@
   padding: 12px;
   border: 0;
   border-radius: 7px;
-  background: none;
-  color: var(--ux-muted);
+  background: var(--ux-wine);
+  color: #fff;
   text-align: left;
   font: 500 12px var(--ux-sans);
   cursor: pointer;
@@ -78,8 +61,8 @@
 .settings-sidebar button:hover,
 .settings-sidebar button:focus-visible,
 .settings-sidebar button.is-active {
-  background: var(--ux-rose);
-  color: var(--ux-wine);
+  background: var(--ux-wine-dark);
+  color: #fff;
 }
 
 .settings-sidebar button:focus-visible,
@@ -165,15 +148,27 @@
 }
 
 .settings-button-secondary {
+  border-color: var(--ux-wine);
+  background: var(--ux-wine);
+  color: #fff;
+}
+
+.settings-button-secondary:hover:not(:disabled) {
+  border-color: var(--ux-wine-dark);
+  background: var(--ux-wine-dark);
+  color: #fff;
+}
+
+.settings-sign-out-button {
   border-color: var(--ux-line);
   background: #fff;
   color: var(--ux-text);
 }
 
-.settings-button-secondary:hover:not(:disabled) {
+.settings-sign-out-button:hover:not(:disabled) {
   border-color: var(--ux-wine);
   background: var(--ux-rose);
-  color: var(--ux-wine);
+  color: var(--ux-text);
 }
 
 .settings-section > h2 {
@@ -183,10 +178,11 @@
 .settings-form-block,
 .settings-setting,
 .settings-danger-zone {
-  padding: 22px;
-  border: 1px solid var(--ux-line);
-  border-radius: 10px;
-  background: #fff;
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--ux-line);
+  border-radius: 0;
+  background: transparent;
 }
 
 .settings-form-block {
@@ -290,33 +286,34 @@
 }
 
 .settings-text-button {
+  display: inline-flex;
+  align-items: center;
   margin-top: 12px;
-  padding: 0 0 3px;
-  border: 0;
-  border-bottom: 1px solid var(--ux-wine);
-  background: transparent;
-  color: var(--ux-wine);
-  font: 500 12px var(--ux-sans);
+  padding: 11px 16px;
+  border: 1px solid var(--ux-wine);
+  border-radius: 6px;
+  background: var(--ux-wine);
+  color: #fff;
+  font: 500 12px/1.4 var(--ux-sans);
   cursor: pointer;
 }
 
 .settings-danger-zone {
   margin-top: 0;
-  border-color: #ead6dc;
-  background: var(--ux-rose);
+  border-top-color: #ead6dc;
 }
 
 .settings-danger-button {
   margin-top: 14px;
-  border-color: #a53d50;
-  background: #fff;
-  color: #8d1d2d;
+  border-color: #8d1d2d;
+  background: #8d1d2d;
+  color: #fff;
 }
 
 .settings-danger-button:hover:not(:disabled) {
-  border-color: #8d1d2d;
-  background: #f8eeee;
-  color: #741526;
+  border-color: #741526;
+  background: #741526;
+  color: #fff;
 }
 
 .settings-dialog-backdrop {
@@ -361,8 +358,11 @@
     gap: 12px;
   }
 
-  .settings-sidebar {
+  .settings-navigation {
     position: static;
+  }
+
+  .settings-sidebar {
     display: flex;
     gap: 4px;
     overflow-x: auto;
@@ -373,12 +373,6 @@
   .settings-sidebar button {
     flex: 0 0 auto;
     white-space: nowrap;
-  }
-
-  .settings-form-block,
-  .settings-setting,
-  .settings-danger-zone {
-    padding: 18px;
   }
 
   .settings-dialog-actions {
