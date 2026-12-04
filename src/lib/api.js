@@ -313,12 +313,20 @@ export function getConversationKeys(conversationId) {
   return request(`/me/conversations/${conversationId}/keys`, { headers: authHeaders() });
 }
 
-export function getE2eState() {
-  return request('/me/e2e', { headers: authHeaders() });
+export function getE2eState(deviceId) {
+  return request(`/me/e2e${deviceId ? `?deviceId=${encodeURIComponent(deviceId)}` : ''}`, { headers: authHeaders() });
 }
 
-export function registerE2eDevice(publicKey) {
-  return request('/me/e2e/devices', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ publicKey }) });
+export function registerE2eDevice(publicKey, name) {
+  return request('/me/e2e/devices', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ publicKey, name }) });
+}
+
+export function getConnectedDevices() {
+  return request('/me/e2e/devices', { headers: authHeaders() });
+}
+
+export function disconnectDevice(deviceId) {
+  return request(`/me/e2e/devices/${deviceId}`, { method: 'DELETE', headers: authHeaders() });
 }
 
 export function saveE2eHistoryKey(publicKey) {

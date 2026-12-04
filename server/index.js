@@ -1510,6 +1510,9 @@ app.post('/api/me/sessions/sign-out-others', authUser, async (request, response)
     }
     await db.prepare('DELETE FROM session WHERE utilisateur_id = ? AND token <> ?')
       .run(request.userId, request.sessionToken);
+    // Les appareils déconnectés ne reçoivent plus les nouveaux messages (cf. Paramètres > Appareils connectés).
+    await db.prepare('DELETE FROM cle_appareil WHERE utilisateur_id = ? AND (session_token IS NULL OR session_token <> ?)')
+      .run(request.userId, request.sessionToken);
     for (const [token, session] of sessionCache) {
       if (session.userId === request.userId && token !== request.sessionToken) sessionCache.delete(token);
     }
@@ -2171,7 +2174,16 @@ const isPublicKey = (value) => typeof value === 'string' && /^[A-Za-z0-9+/=]{300
 const E2E_MAX_DEVICES = 10;
 const E2E_TRANSFER_MINUTES = 15;
 
+// Rattache la session courante à un seul appareil, pour pouvoir le déconnecter depuis les paramètres.
+async function claimDeviceSession(userId, sessionToken, deviceId) {
+  await db.prepare('UPDATE cle_appareil SET session_token = NULL WHERE utilisateur_id = ? AND session_token = ? AND id <> ?')
+    .run(userId, sessionToken, deviceId);
+  await db.prepare('UPDATE cle_appareil SET session_token = ? WHERE id = ? AND utilisateur_id = ?').run(sessionToken, deviceId, userId);
+}
+
 app.get('/api/me/e2e', authUser, async (request, response) => {
+  const deviceId = Number(request.query.deviceId);
+  if (Number.isInteger(deviceId) && deviceId > 0) await claimDeviceSession(request.userId, request.sessionToken, deviceId);
   const devices = await db.prepare('SELECT id FROM cle_appareil WHERE utilisateur_id = ?').all(request.userId);
   const historyKey = await db.prepare('SELECT 1 FROM cle_historique WHERE utilisateur_id = ?').get(request.userId);
   response.json({ deviceIds: devices.map((device) => Number(device.id)), hasHistoryKey: Boolean(historyKey) });
@@ -2180,12 +2192,39 @@ app.get('/api/me/e2e', authUser, async (request, response) => {
 app.post('/api/me/e2e/devices', authUser, async (request, response) => {
   const publicKey = request.body?.publicKey;
   if (!isPublicKey(publicKey)) return response.status(400).json({ error: 'Clé publique invalide.' });
-  const device = await db.prepare('INSERT INTO cle_appareil (utilisateur_id, cle_publique) VALUES (?, ?) RETURNING id')
-    .get(request.userId, publicKey);
-  // shortcut: au-delà de 10 appareils, les plus anciens sont oubliés et devront recevoir un code de transfert ; ajouter une page « appareils » si ça gêne.
+  const name = typeof request.body?.name === 'string' ? request.body.name.trim().slice(0, 80) || null : null;
+  const device = await db.prepare('INSERT INTO cle_appareil (utilisateur_id, cle_publique, nom) VALUES (?, ?, ?) RETURNING id')
+    .get(request.userId, publicKey, name);
+  await claimDeviceSession(request.userId, request.sessionToken, Number(device.id));
+  // shortcut: au-delà de 10 appareils, les plus anciens sortent de la liste « Appareils connectés » et devront récupérer l'historique ; relever la limite si ça gêne.
   await db.prepare(`DELETE FROM cle_appareil WHERE utilisateur_id = ? AND id NOT IN
     (SELECT id FROM cle_appareil WHERE utilisateur_id = ? ORDER BY id DESC LIMIT ${E2E_MAX_DEVICES})`).run(request.userId, request.userId);
   response.status(201).json({ id: Number(device.id) });
+});
+
+app.get('/api/me/e2e/devices', authUser, async (request, response) => {
+  const devices = await db.prepare(`SELECT id, nom, date_creation AS "dateCreation", session_token AS "sessionToken"
+    FROM cle_appareil WHERE utilisateur_id = ? ORDER BY id DESC`).all(request.userId);
+  response.json(devices.map(({ sessionToken, ...device }) => ({
+    ...device, id: Number(device.id), current: Boolean(sessionToken) && sessionToken === request.sessionToken,
+  })));
+});
+
+// Retire la clé de l'appareil (il ne reçoit plus les nouveaux messages) et ferme sa session.
+app.delete('/api/me/e2e/devices/:deviceId', authUser, async (request, response) => {
+  const deviceId = Number(request.params.deviceId);
+  const device = await db.prepare('SELECT session_token AS "sessionToken" FROM cle_appareil WHERE id = ? AND utilisateur_id = ?')
+    .get(deviceId, request.userId);
+  if (!device) return response.status(404).json({ error: 'Appareil introuvable.' });
+  if (device.sessionToken && device.sessionToken === request.sessionToken) {
+    return response.status(400).json({ error: 'Pour quitter cet appareil, utilisez « Se déconnecter » dans le menu du compte.' });
+  }
+  await db.prepare('DELETE FROM cle_appareil WHERE id = ? AND utilisateur_id = ?').run(deviceId, request.userId);
+  if (device.sessionToken) {
+    await db.prepare('DELETE FROM session WHERE token = ? AND utilisateur_id = ?').run(device.sessionToken, request.userId);
+    sessionCache.delete(device.sessionToken);
+  }
+  response.status(204).end();
 });
 
 // Créée par le premier appareil du compte ; les suivants reçoivent { created: false }.

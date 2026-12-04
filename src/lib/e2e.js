@@ -1,6 +1,6 @@
 // Clés de messagerie de l'appareil (IndexedDB) et envoi/lecture des messages chiffrés.
 // Tout est automatique ; seul le passage de l'historique vers un nouvel appareil demande
-// un code, généré sur un appareil qui possède déjà la clé d'historique.
+// un code (Paramètres > Appareils connectés), généré sur un appareil qui possède déjà la clé d'historique.
 import {
   createE2eTransfer, deleteE2eTransfer, getConversationKeys, getE2eState, getE2eTransfer,
   registerE2eDevice, saveE2eHistoryKey, sendConversationMessage,
@@ -28,12 +28,24 @@ function withStore(mode, run) {
 const readLocal = (userId) => withStore('readonly', (store) => store.get(String(userId)));
 const writeLocal = (userId, record) => withStore('readwrite', (store) => store.put(record, String(userId)));
 
+// Nom affiché dans Paramètres > Appareils connectés, ex. « Chrome sur Windows ».
+function deviceName() {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navigateur';
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows'
+    : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${browser} sur ${os}` : browser;
+}
+
 async function setup(userId) {
-  const [local, server] = await Promise.all([readLocal(userId), getE2eState()]);
+  const local = await readLocal(userId);
+  // Le deviceId permet au serveur de rattacher la session courante à cet appareil.
+  const server = await getE2eState(local?.deviceId);
   let record = local || {};
   if (!record.deviceId || !server.deviceIds.includes(record.deviceId)) {
     const pair = await generateKeyPair(false);
-    const { id } = await registerE2eDevice(await exportPublicKey(pair.publicKey));
+    const { id } = await registerE2eDevice(await exportPublicKey(pair.publicKey), deviceName());
     record = { ...record, deviceId: id, devicePrivateKey: pair.privateKey };
   }
   if (!server.hasHistoryKey) {
@@ -49,11 +61,13 @@ async function setup(userId) {
 
 const setups = new Map();
 // Idempotent : un seul enregistrement d'appareil même si l'App et la messagerie l'appellent ensemble.
+// Une nouvelle connexion dans le même onglet relance setup, pour rattacher la nouvelle session à l'appareil.
 export function ensureE2eKeys(userId) {
-  if (!setups.has(userId)) {
-    setups.set(userId, setup(userId).catch((error) => { setups.delete(userId); throw error; }));
+  const key = `${userId}:${localStorage.getItem('bridgeevent_token') || localStorage.getItem('eventbridge_token')}`;
+  if (!setups.has(key)) {
+    setups.set(key, setup(userId).catch((error) => { setups.delete(key); throw error; }));
   }
-  return setups.get(userId);
+  return setups.get(key);
 }
 
 // Sur un appareil qui a la clé d'historique : renvoie un code à saisir sur le nouvel appareil.
@@ -76,7 +90,7 @@ export async function redeemTransferCode(userId, code) {
     throw new Error('Code incorrect. Vérifiez-le ou générez-en un nouveau sur votre autre appareil.');
   }
   await writeLocal(userId, { ...(await readLocal(userId)), historyPrivateKey });
-  setups.delete(userId);
+  setups.clear();
   await deleteE2eTransfer();
 }
 

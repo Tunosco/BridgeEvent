@@ -428,3 +428,39 @@
     flex: 1 1 100%;
   }
 }
+
+/* Appareils connectés */
+.settings-device-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ux-line);
+  list-style: none;
+}
+
+.settings-device-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ux-line);
+}
+
+.settings-device-list li div {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-device-list li span {
+  color: var(--ux-muted);
+  font-size: 12px;
+}
+
+.settings-form-block > .settings-transfer-code {
+  margin: 0;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  user-select: all;
+}

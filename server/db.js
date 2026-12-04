@@ -152,6 +152,9 @@ export async function initializeDatabase() {
 			sqlite.exec('ALTER TABLE message_e2e RENAME TO message');
 		})();
 	}
+	const deviceColumns = sqlite.prepare('PRAGMA table_info(cle_appareil)').all().map((column) => column.name);
+	if (!deviceColumns.includes('nom')) sqlite.exec('ALTER TABLE cle_appareil ADD COLUMN nom TEXT');
+	if (!deviceColumns.includes('session_token')) sqlite.exec('ALTER TABLE cle_appareil ADD COLUMN session_token TEXT');
 	if (!userColumns.includes('is_admin')) {
 		sqlite.exec('ALTER TABLE utilisateur ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1))');
 	}

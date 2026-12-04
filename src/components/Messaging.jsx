@@ -6,9 +6,9 @@ import {
   searchUsers,
 } from '../lib/api';
 import { formatDateTime } from '../lib/dateFormat';
-import { createTransferCode, ensureE2eKeys, readMessages, redeemTransferCode, sendEncryptedMessage } from '../lib/e2e';
+import { ensureE2eKeys, readMessages, sendEncryptedMessage } from '../lib/e2e';
 
-const UNREADABLE = 'Message antérieur à cet appareil : saisissez ci-dessus un code généré sur votre ancien appareil pour le lire.';
+const UNREADABLE = 'Message antérieur à cet appareil : récupérez l’historique dans Paramètres > Appareils connectés pour le lire.';
 
 export default function Messaging({ user }) {
   const [conversations, setConversations] = useState([]);
@@ -23,9 +23,6 @@ export default function Messaging({ user }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [e2e, setE2e] = useState(null);
-  const [transferInput, setTransferInput] = useState('');
-  const [transferCode, setTransferCode] = useState('');
-  const [keysVersion, setKeysVersion] = useState(0);
 
   const loadConversations = async () => {
     const result = await getConversations();
@@ -42,28 +39,7 @@ export default function Messaging({ user }) {
       .then((state) => { setE2e(state); return loadConversations(); })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [user.id, keysVersion]);
-
-  const generateTransferCode = async () => {
-    setError('');
-    try {
-      setTransferCode(await createTransferCode(user.id));
-    } catch (transferError) {
-      setError(transferError.message);
-    }
-  };
-
-  const unlockHistory = async (event) => {
-    event.preventDefault();
-    setError('');
-    try {
-      await redeemTransferCode(user.id, transferInput);
-      setTransferInput('');
-      setKeysVersion((version) => version + 1);
-    } catch (unlockError) {
-      setError(unlockError.message);
-    }
-  };
+  }, [user.id]);
 
   const loadDecryptedMessages = async (conversationId) => {
     const result = await getConversationMessages(conversationId);
@@ -92,7 +68,7 @@ export default function Messaging({ user }) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [activeId, keysVersion]);
+  }, [activeId]);
 
   const handleSearch = async (e) => {
     e.preventDefault();
@@ -151,36 +127,10 @@ export default function Messaging({ user }) {
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
 
-      {e2e?.canReadHistory && (
-        <section className="ux-panel messaging-recovery" aria-labelledby="transfer-title">
-          <h2 id="transfer-title">Lire vos anciens messages sur un autre appareil</h2>
-          {transferCode ? <>
-            <p>Saisissez ce code dans la messagerie de votre nouvel appareil. Il est valable 15 minutes et ne sert qu’une fois.</p>
-            <p className="messaging-recovery-code">{transferCode}</p>
-          </> : <p>Générez un code ici, puis saisissez-le sur le nouvel appareil.</p>}
-          <button className="button" type="button" onClick={generateTransferCode}>
-            {transferCode ? 'Générer un nouveau code' : 'Générer un code'}
-          </button>
-        </section>
-      )}
-
       {e2e && !e2e.canReadHistory && (
-        <form className="ux-panel messaging-recovery" onSubmit={unlockHistory}>
-          <label htmlFor="transfer-code-input">Pour lire vos anciens messages sur cet appareil, générez un code dans la messagerie d’un appareil où vous êtes déjà connecté, puis saisissez-le ici</label>
-          <div className="search-group">
-            <input
-              id="transfer-code-input"
-              type="text"
-              autoComplete="off"
-              spellCheck="false"
-              value={transferInput}
-              onChange={(event) => setTransferInput(event.target.value)}
-              placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
-              required
-            />
-            <button className="button button-primary" type="submit">Déverrouiller</button>
-          </div>
-        </form>
+        <p className="ux-panel messaging-recovery">
+          Vos anciens messages ne sont pas encore lisibles sur cet appareil. Récupérez l’historique dans Paramètres &gt; Appareils connectés.
+        </p>
       )}
 
       <form className="message-start-form ux-panel" onSubmit={handleSearch}>

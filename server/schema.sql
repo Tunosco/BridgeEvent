@@ -172,6 +172,8 @@ CREATE TABLE IF NOT EXISTS cle_appareil (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   utilisateur_id INTEGER NOT NULL,
   cle_publique TEXT NOT NULL,
+  nom TEXT,
+  session_token TEXT,
   date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (utilisateur_id) REFERENCES utilisateur(id) ON DELETE CASCADE
 );

@@ -3,16 +3,21 @@ import {
   changeAccountEmail,
   changeAccountPassword,
   deleteCurrentUser,
+  disconnectDevice,
   getAccountSettings,
+  getConnectedDevices,
   getMyDataExport,
   saveAccountSettings,
   signOutOtherSessions,
   updateNewsletterSubscription,
   verifyAccountPassword,
 } from '../lib/api';
+import { formatDate } from '../lib/dateFormat';
+import { createTransferCode, ensureE2eKeys, redeemTransferCode } from '../lib/e2e';
 
 const sections = [
   { id: 'security', label: 'Connexion et sécurité' },
+  { id: 'devices', label: 'Appareils connectés' },
   { id: 'privacy', label: 'Confidentialité des données' },
   { id: 'notifications', label: 'Notifications' },
 ];
@@ -78,7 +83,61 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
   const [deleteReason, setDeleteReason] = useState('');
   const [deleteComment, setDeleteComment] = useState('');
   const [newsletterBusy, setNewsletterBusy] = useState(false);
+  const [devices, setDevices] = useState(null);
+  const [canReadHistory, setCanReadHistory] = useState(false);
+  const [transferCode, setTransferCode] = useState('');
+  const [transferInput, setTransferInput] = useState('');
   const isProvider = user?.typeUtilisateur === 'prestataire';
+
+  const loadDevices = async () => {
+    try {
+      const [state, list] = await Promise.all([ensureE2eKeys(user.id), getConnectedDevices()]);
+      setCanReadHistory(state.canReadHistory);
+      setDevices(list);
+    } catch (error) {
+      setDevices([]);
+      setFeedback({ devices: { error: true, message: error.message } });
+    }
+  };
+
+  useEffect(() => {
+    if (activeSection === 'devices' && user?.id) loadDevices();
+  }, [activeSection, user?.id]);
+
+  const handleDisconnectDevice = async (device) => {
+    if (!window.confirm(`Déconnecter « ${device.nom || 'Appareil sans nom'} » ? Il ne recevra plus vos nouveaux messages.`)) return;
+    setFeedback({});
+    try {
+      await disconnectDevice(device.id);
+      setDevices((current) => current.filter((item) => item.id !== device.id));
+      setFeedback({ devices: { message: 'Appareil déconnecté.' } });
+    } catch (error) {
+      setFeedback({ devices: { error: true, message: error.message } });
+    }
+  };
+
+  const handleShareHistory = async () => {
+    setFeedback({});
+    try {
+      setTransferCode(await createTransferCode(user.id));
+    } catch (error) {
+      setFeedback({ share: { error: true, message: error.message } });
+    }
+  };
+
+  const handleRecoverHistory = async (event) => {
+    event.preventDefault();
+    setFeedback({});
+    try {
+      await redeemTransferCode(user.id, transferInput);
+      setTransferInput('');
+      setCanReadHistory(true);
+      // Le formulaire disparaît une fois l'historique récupéré : le message s'affiche dans le bloc « Partager ».
+      setFeedback({ share: { message: 'Historique récupéré : vos anciens messages sont lisibles dans la messagerie.' } });
+    } catch (error) {
+      setFeedback({ recover: { error: true, message: error.message } });
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -192,6 +251,7 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
       setOtherSessionsPassword('');
       setOtherSessionsOpen(false);
       setFeedback({ sessions: { message: 'Les autres sessions ont été fermées.' } });
+      loadDevices();
     } catch (error) {
       setFeedback({ sessions: { error: true, message: error.message } });
     } finally {
@@ -294,8 +354,63 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
                 <Notice {...feedback.password} />
                 <button className="settings-button" type="submit">Modifier le mot de passe</button>
               </form>
+            </div>
+          )}
+
+          {activeSection === 'devices' && (
+            <div className="settings-section">
+              <h2>Appareils connectés</h2>
               <div className="settings-form-block">
-                <h3>Autres appareils</h3>
+                <h3>Vos appareils</h3>
+                <p>Un appareil déconnecté ne reçoit plus vos nouveaux messages et doit se reconnecter avec votre mot de passe.</p>
+                {devices === null ? <p>Chargement…</p> : devices.length === 0 ? <p>Aucun appareil enregistré.</p> : (
+                  <ul className="settings-device-list">
+                    {devices.map((device) => (
+                      <li key={device.id}>
+                        <div>
+                          <strong>{device.nom || 'Appareil sans nom'}</strong>
+                          <span>{device.current ? 'Cet appareil · ' : ''}Ajouté le {formatDate(device.dateCreation)}</span>
+                        </div>
+                        {!device.current && (
+                          <button className="settings-button settings-button-secondary" type="button" onClick={() => handleDisconnectDevice(device)}>Déconnecter</button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Notice {...feedback.devices} />
+              </div>
+              {canReadHistory ? (
+                <div className="settings-form-block">
+                  <h3>Partager l’historique des messages</h3>
+                  <p>Générez un code ici, puis saisissez-le sur votre autre appareil, dans « Récupérer l’historique des messages ». Il est valable 15 minutes et ne sert qu’une fois.</p>
+                  {transferCode && <p className="settings-transfer-code">{transferCode}</p>}
+                  <Notice {...feedback.share} />
+                  <button className="settings-button" type="button" onClick={handleShareHistory}>
+                    {transferCode ? 'Générer un nouveau code' : 'Générer un code'}
+                  </button>
+                </div>
+              ) : devices !== null && (
+                <form className="settings-form-block" autoComplete="off" onSubmit={handleRecoverHistory}>
+                  <h3>Récupérer l’historique des messages</h3>
+                  <p>Vos anciens messages ne sont pas encore lisibles sur cet appareil. Sur un appareil où vous les lisez déjà, ouvrez Paramètres &gt; Appareils connectés, générez un code, puis saisissez-le ici.</p>
+                  <label>Code de transfert
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      spellCheck="false"
+                      value={transferInput}
+                      onChange={(event) => setTransferInput(event.target.value)}
+                      placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
+                      required
+                    />
+                  </label>
+                  <Notice {...feedback.recover} />
+                  <button className="settings-button" type="submit">Récupérer l’historique</button>
+                </form>
+              )}
+              <div className="settings-form-block">
+                <h3>Tous les autres appareils</h3>
                 <p>Ferme les autres sessions BridgeEvent et Supabase. Votre session actuelle reste ouverte.</p>
                 <Notice {...feedback.sessions} />
                 <button
