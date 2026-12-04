@@ -30,6 +30,19 @@ const initialPreferences = {
   satisfaction_contact: false,
 };
 
+// Doit rester aligné sur DELETION_REASONS dans server/index.js.
+const DELETION_REASONS = [
+  { value: 'evenement_termine', label: 'Mon événement est passé', role: 'client' },
+  { value: 'pas_trouve', label: 'Je n’ai pas trouvé le prestataire qu’il me fallait', role: 'client' },
+  { value: 'pas_assez_demandes', label: 'Je reçois trop peu de demandes', role: 'prestataire' },
+  { value: 'trop_cher', label: 'C’est trop cher', role: 'prestataire' },
+  { value: 'site_difficile', label: 'Le site est difficile à utiliser' },
+  { value: 'autre_plateforme', label: 'J’utilise une autre plateforme' },
+  { value: 'trop_emails', label: 'Je reçois trop d’e-mails' },
+  { value: 'donnees', label: 'Je préfère ne pas laisser mes données en ligne' },
+  { value: 'autre', label: 'Autre raison' },
+];
+
 function Switch({ checked, onChange, disabled = false, label }) {
   return (
     <label className={`settings-switch${disabled ? ' is-disabled' : ''}`}>
@@ -62,6 +75,8 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
   const [deleteStep, setDeleteStep] = useState('password');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteComment, setDeleteComment] = useState('');
   const [newsletterBusy, setNewsletterBusy] = useState(false);
   const isProvider = user?.typeUtilisateur === 'prestataire';
 
@@ -219,7 +234,7 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
     setFeedback({});
     try {
       setDeleteBusy(true);
-      await deleteCurrentUser(deletePassword);
+      await deleteCurrentUser(deletePassword, deleteReason ? { reason: deleteReason, comment: deleteComment } : {});
       setDeletePassword('');
       setDeleteOpen(false);
       localStorage.removeItem('bridgeevent_token');
@@ -324,6 +339,8 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
                 <button className="settings-danger-button" type="button" onClick={() => {
                   setDeletePassword('');
                   setDeleteStep('password');
+                  setDeleteReason('');
+                  setDeleteComment('');
                   setFeedback({});
                   setDeleteOpen(true);
                 }}>
@@ -388,6 +405,39 @@ export default function Settings({ user, onDeleted, onUserUpdated, onManageCooki
                   onChange={(event) => setDeletePassword(event.target.value)}
                   required
                 />
+              </>
+            )}
+            {deleteStep === 'confirm' && (
+              <>
+                <fieldset className="settings-deletion-reasons">
+                  <legend>Pourquoi partez-vous ? (facultatif)</legend>
+                  {DELETION_REASONS
+                    .filter((reason) => !reason.role || reason.role === (isProvider ? 'prestataire' : 'client'))
+                    .map((reason) => (
+                      <label key={reason.value}>
+                        <input
+                          type="radio"
+                          name="delete-reason"
+                          value={reason.value}
+                          checked={deleteReason === reason.value}
+                          onChange={() => setDeleteReason(reason.value)}
+                        />
+                        {reason.label}
+                      </label>
+                    ))}
+                </fieldset>
+                {deleteReason && (
+                  <label htmlFor="delete-account-comment" className="settings-deletion-comment">
+                    Un mot de plus ? N’indiquez pas de données personnelles.
+                    <textarea
+                      id="delete-account-comment"
+                      rows={3}
+                      maxLength={1000}
+                      value={deleteComment}
+                      onChange={(event) => setDeleteComment(event.target.value)}
+                    />
+                  </label>
+                )}
               </>
             )}
             <Notice {...feedback.deletion} />

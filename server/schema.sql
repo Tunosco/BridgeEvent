@@ -192,6 +192,15 @@ CREATE INDEX IF NOT EXISTS support_ticket_priority_idx
 CREATE INDEX IF NOT EXISTS support_ticket_requester_idx
   ON support_ticket (requester_id, created_at DESC);
 
+-- Motifs de suppression de compte : anonymes (aucun lien vers l'utilisateur supprimé).
+CREATE TABLE IF NOT EXISTS account_deletion_feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  motif TEXT NOT NULL,
+  commentaire TEXT CHECK (commentaire IS NULL OR LENGTH(commentaire) <= 1000),
+  type_utilisateur TEXT,
+  date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS support_ticket_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ticket_id INTEGER NOT NULL,

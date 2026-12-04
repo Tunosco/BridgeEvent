@@ -118,6 +118,12 @@ function clearCookie(response, name) {
   setCookie(response, name, '', { maxAge: 0 });
 }
 
+// Doit rester aligné sur DELETION_REASONS dans src/components/Settings.jsx.
+const DELETION_REASONS = new Set([
+  'evenement_termine', 'pas_trouve', 'pas_assez_demandes', 'trop_cher',
+  'site_difficile', 'autre_plateforme', 'trop_emails', 'donnees', 'autre',
+]);
+
 function runSafely(statement, ...parameters) {
   try {
     const result = statement.run(...parameters);
@@ -1485,7 +1491,9 @@ app.delete('/api/me', authUser, async (request, response) => {
   if (request.body.confirmation !== 'SUPPRIMER') {
     return response.status(400).json({ error: 'Saisissez SUPPRIMER pour confirmer la suppression du compte.' });
   }
-  const linkedUser = await db.prepare('SELECT id, email, mot_de_passe_hash, supabase_auth_id FROM utilisateur WHERE id = ?').get(request.userId);
+  const deletionReason = DELETION_REASONS.has(request.body.reason) ? request.body.reason : null;
+  const deletionComment = typeof request.body.comment === 'string' ? request.body.comment.trim().slice(0, 1000) || null : null;
+  const linkedUser = await db.prepare('SELECT id, email, mot_de_passe_hash, supabase_auth_id, type_utilisateur FROM utilisateur WHERE id = ?').get(request.userId);
   try {
     const client = await reauthenticateAccount(linkedUser, request.body.password);
     if (client) await client.auth.signOut({ scope: 'local' });
@@ -1515,6 +1523,11 @@ app.delete('/api/me', authUser, async (request, response) => {
     if (session.userId === request.userId) sessionCache.delete(token);
   }
   runSafely(db.prepare('DELETE FROM session WHERE utilisateur_id = ?'), request.userId);
+  // Le questionnaire est facultatif et ne doit jamais bloquer la suppression.
+  if (deletionReason) {
+    runSafely(db.prepare('INSERT INTO account_deletion_feedback (motif, commentaire, type_utilisateur) VALUES (?, ?, ?)'),
+      deletionReason, deletionComment, linkedUser?.type_utilisateur || null);
+  }
   response.status(204).end();
 });
 

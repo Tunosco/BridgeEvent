@@ -124,6 +124,51 @@
   font: 13px var(--ux-sans);
 }
 
+.settings-deletion-reasons {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-deletion-reasons legend {
+  margin-bottom: 6px;
+  color: var(--ux-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.settings-dialog .settings-deletion-reasons label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ux-text);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.settings-dialog .settings-deletion-reasons input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ux-wine);
+}
+
+.settings-deletion-comment {
+  margin-top: 14px;
+}
+
+.settings-dialog textarea {
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid var(--ux-line);
+  border-radius: 6px;
+  color: var(--ux-text);
+  font: 13px var(--ux-sans);
+  resize: vertical;
+}
+
 .settings-button,
 .settings-danger-button {
   min-height: 42px;

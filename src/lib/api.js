@@ -92,8 +92,8 @@ export function updateCurrentUser(payload) {
   return request('/me', { method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload) });
 }
 
-export function deleteCurrentUser(password) {
-  return request('/me', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ password, confirmation: 'SUPPRIMER' }) });
+export function deleteCurrentUser(password, feedback = {}) {
+  return request('/me', { method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ password, confirmation: 'SUPPRIMER', ...feedback }) });
 }
 
 export function getAccountSettings() {
