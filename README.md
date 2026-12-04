@@ -64,6 +64,8 @@ La page `/parametres` utilise la session API BridgeEvent. Les préférences sont
 
 Pour activer la newsletter, configure côté serveur `BREVO_API_KEY` et `BREVO_NEWSLETTER_LIST_ID`. Pour synchroniser les désinscriptions venant de Brevo, configure un webhook marketing sur `POST /api/brevo/webhook`, sélectionne l'événement `unsubscribe` et configure sa clé partagée dans `BREVO_WEBHOOK_SECRET`. Ces secrets ne doivent jamais être ajoutés au frontend.
 
+La fenêtre d'inscription proposée aux visiteurs (`POST /api/newsletter/subscribe`) utilise le double opt-in Brevo : crée un modèle « Double opt-in » dans Brevo et renseigne son identifiant dans `BREVO_NEWSLETTER_DOI_TEMPLATE_ID`. `BREVO_NEWSLETTER_REDIRECT_URL` (facultatif) est la page affichée après confirmation ; par défaut `https://app.bridgeevent.fr`.
+
 Les demandes de devis, les devis acceptés/signés et les factures ne sont pas modélisés actuellement. Les commandes de paramètres dépendant de ces événements restent désactivées et sont expliquées dans l'interface; aucun historique de devis ou de conservation n'est supposé.
 
 La connexion Google utilise `state` et PKCE. Le serveur vérifie le jeton Supabase côté serveur avant de créer la session BridgeEvent et relie un compte classique existant lorsque l’adresse e-mail correspond. Les données Google utilisées sont limitées au nom et à l’adresse e-mail ; elles doivent être mentionnées dans la politique de confidentialité RGPD du site.

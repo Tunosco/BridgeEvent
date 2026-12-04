@@ -108,6 +108,10 @@ export function updateNewsletterSubscription(subscribed) {
   return request('/me/newsletter', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ subscribed }) });
 }
 
+export function subscribeToNewsletter(email) {
+  return request('/newsletter/subscribe', { method: 'POST', body: JSON.stringify({ email }) });
+}
+
 export function changeAccountEmail(email, currentPassword) {
   return request('/me/auth/email', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ email, currentPassword }) });
 }

@@ -1346,6 +1346,34 @@ app.post('/api/me/newsletter', authUser, async (request, response) => {
   response.json({ subscribed: request.body.subscribed });
 });
 
+// Inscription publique (visiteur non connecté) : double opt-in Brevo, pour qu'on ne puisse pas inscrire l'adresse d'un tiers.
+app.post('/api/newsletter/subscribe', async (request, response) => {
+  const email = typeof request.body.email === 'string' ? request.body.email.trim().toLowerCase() : '';
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return response.status(400).json({ error: 'Adresse e-mail invalide.' });
+  }
+  const rateKey = `newsletter:${request.ip}:${new Date().toISOString().slice(0, 13)}`;
+  const attempts = supportRateLimit.get(rateKey) || 0;
+  if (attempts >= 5) return response.status(429).json({ error: 'Trop de demandes rapprochées. Réessayez plus tard.' });
+  supportRateLimit.set(rateKey, attempts + 1);
+  const configuration = brevoConfiguration();
+  const templateId = Number(process.env.BREVO_NEWSLETTER_DOI_TEMPLATE_ID);
+  if (!configuration || !Number.isSafeInteger(templateId) || templateId < 1) {
+    return response.status(503).json({ error: 'La newsletter n’est pas disponible pour le moment.' });
+  }
+  try {
+    await requestBrevo('/contacts/doubleOptinConfirmation', 'POST', {
+      email,
+      includeListIds: [configuration.listId],
+      templateId,
+      redirectionUrl: process.env.BREVO_NEWSLETTER_REDIRECT_URL || canonicalAppOrigin,
+    });
+  } catch {
+    return response.status(502).json({ error: 'L’inscription n’a pas pu être enregistrée. Réessayez plus tard.' });
+  }
+  response.json({ pending: true });
+});
+
 app.post('/api/brevo/webhook', async (request, response) => {
   const secret = process.env.BREVO_WEBHOOK_SECRET;
   if (!secret) return response.status(503).json({ error: 'Le webhook Brevo n’est pas configuré.' });

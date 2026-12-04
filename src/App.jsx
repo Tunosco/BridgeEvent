@@ -21,6 +21,7 @@ import { ensureE2eKeys } from './lib/e2e';
 import ClientEmptyState from './components/ClientEmptyState';
 import { LanguageProvider, translate } from './lib/i18n';
 import CookieConsent, { STORAGE_KEY as COOKIE_PREFERENCES_KEY } from './components/CookieConsent';
+import NewsletterPrompt from './components/NewsletterPrompt';
 
 const WORKSPACE_PAGES = new Set(['provider', 'events', 'messages', 'profile', 'settings']);
 import './styles/global.css';
@@ -39,6 +40,7 @@ import './styles/prototype-polish.css';
 import './styles/visuel-reference.css';
 import './styles/visuel-final.css';
 import './styles/cookie-consent.css';
+import './styles/newsletter-prompt.css';
 import './styles/support.css';
 import './styles/settings.css';
 
@@ -65,6 +67,13 @@ export default function App() {
     try {
       const stored = JSON.parse(localStorage.getItem(COOKIE_PREFERENCES_KEY));
       return stored?.version === 1 && stored.preferences?.analytics === true;
+    } catch {
+      return false;
+    }
+  });
+  const [cookieChoiceMade, setCookieChoiceMade] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(COOKIE_PREFERENCES_KEY));
     } catch {
       return false;
     }
@@ -452,7 +461,7 @@ export default function App() {
             </section>
           </div>
         )}
-      </div><nav><button onClick={() => setPage('history')}>{translate('Notre histoire', language)}</button><button onClick={() => setPage('contact')}>{translate('Contact', language)}</button><button onClick={() => setPage('subscriptions')}>{translate('Abonnements', language)}</button><button onClick={handleProviderSpaceClick}>{translate('Espace prestataire', language)}</button><button onClick={() => setContactType('connexion')}>{translate('Connexion', language)}</button></nav><small>{translate('Vos événements, simplement', language)}</small><CookieConsent onAnalyticsChange={setAnalyticsConsent} openRequest={cookieManagerRequest} /></footer>
+      </div><nav><button onClick={() => setPage('history')}>{translate('Notre histoire', language)}</button><button onClick={() => setPage('contact')}>{translate('Contact', language)}</button><button onClick={() => setPage('subscriptions')}>{translate('Abonnements', language)}</button><button onClick={handleProviderSpaceClick}>{translate('Espace prestataire', language)}</button><button onClick={() => setContactType('connexion')}>{translate('Connexion', language)}</button></nav><small>{translate('Vos événements, simplement', language)}</small><CookieConsent onAnalyticsChange={(allowed) => { setAnalyticsConsent(allowed); setCookieChoiceMade(true); }} openRequest={cookieManagerRequest} /></footer>
       {page === 'home' && <div className="home-bottom-stripe" aria-hidden="true" />}
       {contactType && <ContactModal type={contactType} user={user} onAuthenticated={handleAuthenticated} onLoggedOut={handleLoggedOut} onClose={() => {
         sessionStorage.removeItem(PENDING_EVENT_CREATE_KEY);
@@ -460,6 +469,7 @@ export default function App() {
       }} />}
       </div>
       {showIntro && <IntroOverlay onFinish={() => setShowIntro(false)} />}
+      <NewsletterPrompt enabled={!showIntro && !user && cookieChoiceMade} />
       {analyticsConsent && <Analytics />}
     </>
     </LanguageProvider>

@@ -1,0 +1,14 @@
+.newsletter-prompt{position:fixed;right:20px;bottom:20px;z-index:1100;width:min(380px,calc(100vw - 40px));padding:22px 22px 18px;background:var(--white);border:1px solid var(--line);color:var(--navy)}
+.newsletter-prompt h2{margin:0 28px 8px 0;font-family:"Cormorant Garamond",Georgia,serif;font-size:24px;font-weight:500}
+.newsletter-prompt p{margin:0 0 12px;color:var(--muted);font-size:13px;line-height:1.5}
+.newsletter-prompt label{display:block;margin-bottom:6px;font-size:12px;font-weight:600}
+.newsletter-prompt-row{display:flex;gap:8px}
+.newsletter-prompt-row input{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:0;font:inherit;font-size:14px}
+.newsletter-prompt-row input:focus{outline:2px solid var(--coral);outline-offset:1px}
+.newsletter-prompt .button{border-radius:0}
+.newsletter-prompt small{display:block;margin-top:10px;color:var(--muted);font-size:11px;line-height:1.45}
+.newsletter-prompt-error{margin-top:8px!important;color:var(--coral-dark)!important}
+.newsletter-prompt-close{position:absolute;top:10px;right:12px;border:0;background:transparent;color:var(--navy);font-size:22px;line-height:1;cursor:pointer}
+.newsletter-prompt-later{margin-top:8px;padding:0;border:0;background:transparent;color:var(--muted);font-size:12px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.newsletter-prompt-close:hover,.newsletter-prompt-later:hover{color:var(--coral)}
+@media (max-width:650px){.newsletter-prompt{right:10px;bottom:10px;width:calc(100vw - 20px)}.newsletter-prompt-row{flex-direction:column}}
