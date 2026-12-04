@@ -9,6 +9,7 @@ import path from 'node:path';
 import { db, initializeDatabase, isPostgres } from './db.js';
 import { runAi, AI_FALLBACK_MESSAGES } from './ai/index.js';
 import { createEventDraftSchema, EVENT_DRAFT_SYSTEM_PROMPT } from './ai/event-draft.js';
+import { PROVIDER_CATEGORIES, providerSearchSchema, PROVIDER_SEARCH_SYSTEM_PROMPT } from './ai/provider-search.js';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -501,6 +502,25 @@ app.post('/api/me/ai/event-draft', authUser, async (request, response) => {
     return response.status(status).json({ error: AI_FALLBACK_MESSAGES[result.reason] });
   }
   response.json({ draft: result.data });
+});
+
+app.post('/api/me/ai/provider-search', authUser, async (request, response) => {
+  const demande = typeof request.body?.demande === 'string' ? request.body.demande.trim() : '';
+  if (demande.length < 5 || demande.length > 500) {
+    return response.status(400).json({ error: 'Décrivez votre besoin en 5 à 500 caractères.' });
+  }
+  const result = await runAi({
+    userId: request.userId,
+    feature: 'provider_search',
+    schema: providerSearchSchema,
+    system: PROVIDER_SEARCH_SYSTEM_PROMPT,
+    input: { demande, categories: PROVIDER_CATEGORIES, aujourdhui: new Date().toISOString().slice(0, 10) },
+  });
+  if (!result.ok) {
+    const status = result.reason === 'limite' ? 429 : result.reason === 'invalide' ? 422 : 503;
+    return response.status(status).json({ error: AI_FALLBACK_MESSAGES[result.reason] });
+  }
+  response.json({ filtres: result.data });
 });
 
 app.get('/api/providers', async (request, response) => {

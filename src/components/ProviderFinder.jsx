@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createConversation, favoriteProvider, searchProviders, sendConversationMessage, unfavoriteProvider } from '../lib/api';
+import { createConversation, favoriteProvider, searchProviders, sendConversationMessage, suggestProviderFilters, unfavoriteProvider } from '../lib/api';
 import { formatDate } from '../lib/dateFormat';
 import { useTranslation } from '../lib/i18n';
 import DateInput from './DateInput';
@@ -39,6 +39,10 @@ export default function ProviderFinder({
   const [quoteMessage, setQuoteMessage] = useState('');
   const [quoteStatus, setQuoteStatus] = useState('');
   const [sendingQuote, setSendingQuote] = useState(false);
+  const [aiRequest, setAiRequest] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiApplied, setAiApplied] = useState(false);
 
   useEffect(() => {
     const nextFilters = {
@@ -70,6 +74,36 @@ export default function ProviderFinder({
   const submitSearch = (event) => {
     event.preventDefault();
     setActiveFilters({ ...filters, query: filters.query.trim(), city: filters.city.trim() });
+  };
+
+  // L'IA propose des filtres ; ils restent visibles et modifiables dans la barre de recherche classique.
+  const submitAiSearch = async (event) => {
+    event.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
+    setAiLoading(true);
+    setAiError('');
+    setAiApplied(false);
+    try {
+      const { filtres } = await suggestProviderFilters(aiRequest.trim());
+      const nextFilters = {
+        query: filtres.motCle,
+        category: filtres.categorie,
+        city: filtres.ville,
+        maxBudget: filtres.budgetMax === null ? '' : String(filtres.budgetMax),
+        date: filtres.date,
+      };
+      setFilters(nextFilters);
+      setActiveFilters(nextFilters);
+      setFavoritesOnly(false);
+      setAiApplied(true);
+    } catch (aiSearchError) {
+      setAiError(aiSearchError.message);
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   const toggleDetails = (provider) => {
@@ -138,6 +172,27 @@ export default function ProviderFinder({
 
   return (
     <div className={`provider-finder${selectionMode ? ' is-selection-mode' : ''}${featured ? ' is-featured' : ''}`}>
+      {!featured && !hideToolbar && <form className="provider-ai-search" onSubmit={submitAiSearch}>
+        <label htmlFor="provider-ai-request">{translateText('Décrivez votre besoin, l’IA remplit les filtres')}</label>
+        <div className="provider-ai-search-row">
+          <input
+            id="provider-ai-request"
+            type="text"
+            maxLength="500"
+            value={aiRequest}
+            onChange={(event) => setAiRequest(event.target.value)}
+            placeholder={translateText('Ex. Un traiteur vegan à Nice pour le 12 juin, 1 500 € maximum')}
+          />
+          <button className="button button-primary" type="submit" disabled={aiLoading || aiRequest.trim().length < 5}>
+            {translateText(aiLoading ? 'Analyse…' : 'Rechercher avec l’IA')}
+          </button>
+        </div>
+        {aiError
+          ? <p className="provider-ai-note is-error" role="alert">{translateText(aiError)}</p>
+          : <p className="provider-ai-note" role="status">{translateText(aiApplied
+            ? 'Filtres proposés par l’IA à partir de votre demande. Vérifiez-les ci-dessous.'
+            : 'Votre demande est envoyée au fournisseur IA. N’y mettez ni nom, ni e-mail, ni numéro de téléphone.')}</p>}
+      </form>}
       {!featured && !hideToolbar && <div className="provider-finder-toolbar searchbox">
         <form className="provider-finder-search-controls" onSubmit={submitSearch}>
           <label>{translateText('Nom ou mot-clé')}<input type="search" value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} placeholder={translateText('Ex. fleurs, sonorisation…')} /></label>

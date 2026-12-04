@@ -155,6 +155,14 @@ export function generateEventDraft(description) {
   });
 }
 
+export function suggestProviderFilters(demande) {
+  return request('/me/ai/provider-search', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ demande }),
+  });
+}
+
 export function updateEvent(eventId, payload) {
   return request(`/me/events/${eventId}`, { method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload) });
 }

@@ -91,6 +91,55 @@
   min-width: 0;
 }
 
+/* Recherche assistée par IA : filet fin, pas d'ombre ; les filtres proposés restent dans la barre classique. */
+.provider-ai-search {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: var(--white);
+}
+
+.provider-ai-search label {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.provider-ai-search-row {
+  display: flex;
+  gap: 8px;
+}
+
+.provider-ai-search-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.provider-ai-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.provider-ai-note.is-error {
+  color: var(--coral);
+}
+
+@media (max-width: 640px) {
+  .provider-ai-search-row {
+    flex-direction: column;
+  }
+}
+
 .provider-finder-toolbar {
   display: flex;
   align-items: center;
