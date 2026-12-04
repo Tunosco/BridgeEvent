@@ -1211,6 +1211,24 @@
   background: #f1e4e8;
 }
 
+.messaging-recovery {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.messaging-recovery-code {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.conversation-messages span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .conversation-messages time {
   color: var(--muted);
   font-size: 10px;

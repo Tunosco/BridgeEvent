@@ -1926,26 +1926,83 @@ app.delete('/api/me/tasks/:taskId', authUser, async (request, response) => {
   response.status(204).end();
 });
 
-app.get('/api/me/public-key', authUser, async (request, response) => {
-  const user = await db.prepare('SELECT public_key FROM utilisateur WHERE id = ?').get(request.userId);
-  response.json({ publicKey: user?.public_key || null });
+// Messagerie chiffrée de bout en bout : le serveur ne stocke que des clés publiques et,
+// pendant 15 minutes, la clé d'historique chiffrée par un code de transfert qu'il ne reçoit jamais.
+const isPublicKey = (value) => typeof value === 'string' && /^[A-Za-z0-9+/=]{300,1000}$/.test(value);
+const E2E_MAX_DEVICES = 10;
+const E2E_TRANSFER_MINUTES = 15;
+
+app.get('/api/me/e2e', authUser, async (request, response) => {
+  const devices = await db.prepare('SELECT id FROM cle_appareil WHERE utilisateur_id = ?').all(request.userId);
+  const historyKey = await db.prepare('SELECT 1 FROM cle_historique WHERE utilisateur_id = ?').get(request.userId);
+  response.json({ deviceIds: devices.map((device) => Number(device.id)), hasHistoryKey: Boolean(historyKey) });
 });
 
-app.put('/api/me/public-key', authUser, async (request, response) => {
-  const { publicKey } = request.body;
-  if (typeof publicKey !== 'string' || !publicKey.trim()) {
-    return response.status(400).json({ error: 'La clé publique est requise.' });
+app.post('/api/me/e2e/devices', authUser, async (request, response) => {
+  const publicKey = request.body?.publicKey;
+  if (!isPublicKey(publicKey)) return response.status(400).json({ error: 'Clé publique invalide.' });
+  const device = await db.prepare('INSERT INTO cle_appareil (utilisateur_id, cle_publique) VALUES (?, ?) RETURNING id')
+    .get(request.userId, publicKey);
+  // shortcut: au-delà de 10 appareils, les plus anciens sont oubliés et devront recevoir un code de transfert ; ajouter une page « appareils » si ça gêne.
+  await db.prepare(`DELETE FROM cle_appareil WHERE utilisateur_id = ? AND id NOT IN
+    (SELECT id FROM cle_appareil WHERE utilisateur_id = ? ORDER BY id DESC LIMIT ${E2E_MAX_DEVICES})`).run(request.userId, request.userId);
+  response.status(201).json({ id: Number(device.id) });
+});
+
+// Créée par le premier appareil du compte ; les suivants reçoivent { created: false }.
+app.put('/api/me/e2e/history-key', authUser, async (request, response) => {
+  const publicKey = request.body?.publicKey;
+  if (!isPublicKey(publicKey)) return response.status(400).json({ error: 'Clé publique invalide.' });
+  const result = await db.prepare('INSERT OR IGNORE INTO cle_historique (utilisateur_id, cle_publique) VALUES (?, ?)')
+    .run(request.userId, publicKey);
+  response.json({ created: result.changes > 0 });
+});
+
+app.put('/api/me/e2e/transfer', authUser, async (request, response) => {
+  const encryptedPrivateKey = request.body?.encryptedPrivateKey;
+  if (typeof encryptedPrivateKey !== 'string' || encryptedPrivateKey.length > 5000) {
+    return response.status(400).json({ error: 'Transfert invalide.' });
   }
-  await db.prepare('UPDATE utilisateur SET public_key = ? WHERE id = ?').run(publicKey.trim(), request.userId);
+  const expiresAt = new Date(Date.now() + E2E_TRANSFER_MINUTES * 60000).toISOString();
+  const result = await db.prepare('UPDATE cle_historique SET transfert_chiffre = ?, transfert_expire_le = ? WHERE utilisateur_id = ?')
+    .run(encryptedPrivateKey, expiresAt, request.userId);
+  if (!result.changes) return response.status(404).json({ error: 'Aucune clé d’historique pour ce compte.' });
   response.status(204).end();
 });
 
-app.get('/api/users/:id/public-key', authUser, async (request, response) => {
-  const userId = Number(request.params.id);
-  if (!Number.isInteger(userId)) return response.status(400).json({ error: 'ID utilisateur invalide.' });
-  const user = await db.prepare('SELECT public_key FROM utilisateur WHERE id = ?').get(userId);
-  if (!user) return response.status(404).json({ error: 'Utilisateur introuvable.' });
-  response.json({ publicKey: user.public_key });
+app.get('/api/me/e2e/transfer', authUser, async (request, response) => {
+  const transfer = await db.prepare(`SELECT transfert_chiffre AS "encryptedPrivateKey", transfert_expire_le AS "expiresAt"
+    FROM cle_historique WHERE utilisateur_id = ?`).get(request.userId);
+  if (!transfer?.encryptedPrivateKey || new Date(transfer.expiresAt) < new Date()) {
+    return response.status(404).json({ error: 'Aucun code en cours de validité : générez-en un sur un appareil où vous lisez déjà vos anciens messages.' });
+  }
+  response.json({ encryptedPrivateKey: transfer.encryptedPrivateKey });
+});
+
+app.delete('/api/me/e2e/transfer', authUser, async (request, response) => {
+  await db.prepare('UPDATE cle_historique SET transfert_chiffre = NULL, transfert_expire_le = NULL WHERE utilisateur_id = ?')
+    .run(request.userId);
+  response.status(204).end();
+});
+
+app.get('/api/me/conversations/:conversationId/keys', authUser, async (request, response) => {
+  const conversationId = Number(request.params.conversationId);
+  const participants = await db.prepare('SELECT utilisateur_id AS "userId" FROM conversation_participant WHERE conversation_id = ?')
+    .all(conversationId);
+  if (!participants.some((participant) => Number(participant.userId) === Number(request.userId))) {
+    return response.status(403).json({ error: 'Accès non autorisé à cette conversation.' });
+  }
+  const devices = await db.prepare(`SELECT d.id, d.utilisateur_id AS "userId", d.cle_publique AS "publicKey"
+    FROM cle_appareil d JOIN conversation_participant cp ON cp.utilisateur_id = d.utilisateur_id
+    WHERE cp.conversation_id = ?`).all(conversationId);
+  const historyKeys = await db.prepare(`SELECT h.utilisateur_id AS "userId", h.cle_publique AS "publicKey"
+    FROM cle_historique h JOIN conversation_participant cp ON cp.utilisateur_id = h.utilisateur_id
+    WHERE cp.conversation_id = ?`).all(conversationId);
+  response.json({
+    participantIds: participants.map((participant) => Number(participant.userId)),
+    devices: devices.map((device) => ({ ...device, id: Number(device.id), userId: Number(device.userId) })),
+    historyKeys: historyKeys.map((key) => ({ ...key, userId: Number(key.userId) })),
+  });
 });
 
 app.get('/api/users/search', authUser, async (request, response) => {
@@ -2034,9 +2091,13 @@ app.get('/api/me/conversations/:conversationId/messages', authUser, async (reque
 
 app.post('/api/me/conversations/:conversationId/messages', authUser, async (request, response) => {
   const conversationId = Number(request.params.conversationId);
-  const contenu = typeof request.body.contenu === 'string' ? request.body.contenu.trim() : '';
-  if (!Number.isInteger(conversationId) || !contenu || contenu.length > 4000) {
-    return response.status(400).json({ error: 'Le message doit contenir entre 1 et 4 000 caractères.' });
+  const contenu = typeof request.body.contenu === 'string' ? request.body.contenu : '';
+  let envelope = null;
+  try { envelope = JSON.parse(contenu); } catch { /* refusé ci-dessous */ }
+  // Le serveur n'accepte que des enveloppes chiffrées : il ne doit jamais recevoir de texte clair.
+  if (!Number.isInteger(conversationId) || contenu.length > 100000 || envelope?.v !== 1
+    || typeof envelope.ct !== 'string' || typeof envelope.keys !== 'object') {
+    return response.status(400).json({ error: 'Le message doit être chiffré et faire au plus 4 000 caractères.' });
   }
 
   const isParticipant = await db.prepare(`

@@ -3,13 +3,12 @@ import {
   createConversation,
   getConversationMessages,
   getConversations,
-  sendConversationMessage,
   searchUsers,
-  getUserPublicKey,
-  updateMyPublicKey,
 } from '../lib/api';
 import { formatDateTime } from '../lib/dateFormat';
-import { initUserSecurity, encryptMessage, decryptMessage } from '../lib/crypto';
+import { createTransferCode, ensureE2eKeys, readMessages, redeemTransferCode, sendEncryptedMessage } from '../lib/e2e';
+
+const UNREADABLE = 'Message antérieur à cet appareil : saisissez ci-dessus un code généré sur votre ancien appareil pour le lire.';
 
 export default function Messaging({ user }) {
   const [conversations, setConversations] = useState([]);
@@ -23,34 +22,54 @@ export default function Messaging({ user }) {
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [privateKey, setPrivateKey] = useState(null);
+  const [e2e, setE2e] = useState(null);
+  const [transferInput, setTransferInput] = useState('');
+  const [transferCode, setTransferCode] = useState('');
+  const [keysVersion, setKeysVersion] = useState(0);
 
   const loadConversations = async () => {
     const result = await getConversations();
-    setConversations(result);
+    const previews = await readMessages(user.id, result.map((conversation) => conversation.dernierMessage));
+    setConversations(result.map((conversation, index) => ({
+      ...conversation,
+      dernierMessage: conversation.dernierMessage == null ? null : previews[index] ?? 'Message chiffré',
+    })));
     setActiveId((current) => current || result[0]?.id || null);
   };
 
   useEffect(() => {
-    let active = true;
-    async function setup() {
-      try {
-        setLoading(true);
-        // Initialisation de la sécurité (Génération/Récupération des clés RSA)
-        const key = await initUserSecurity(user.id, async (pk) => {
-          await updateMyPublicKey(pk);
-        });
-        if (active) setPrivateKey(key);
-        await loadConversations();
-      } catch (err) {
-        if (active) setError('Erreur d\'initialisation de la sécurité : ' + err.message);
-      } finally {
-        if (active) setLoading(false);
-      }
+    ensureE2eKeys(user.id)
+      .then((state) => { setE2e(state); return loadConversations(); })
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [user.id, keysVersion]);
+
+  const generateTransferCode = async () => {
+    setError('');
+    try {
+      setTransferCode(await createTransferCode(user.id));
+    } catch (transferError) {
+      setError(transferError.message);
     }
-    setup();
-    return () => { active = false; };
-  }, [user.id]);
+  };
+
+  const unlockHistory = async (event) => {
+    event.preventDefault();
+    setError('');
+    try {
+      await redeemTransferCode(user.id, transferInput);
+      setTransferInput('');
+      setKeysVersion((version) => version + 1);
+    } catch (unlockError) {
+      setError(unlockError.message);
+    }
+  };
+
+  const loadDecryptedMessages = async (conversationId) => {
+    const result = await getConversationMessages(conversationId);
+    const texts = await readMessages(user.id, result.map((message) => message.contenu));
+    return result.map((message, index) => ({ ...message, contenu: texts[index] ?? UNREADABLE }));
+  };
 
   useEffect(() => {
     if (!activeId) {
@@ -60,23 +79,8 @@ export default function Messaging({ user }) {
     let active = true;
     const loadMessages = async () => {
       try {
-        const encryptedMessages = await getConversationMessages(activeId);
-        if (!active) return;
-
-        // Déchiffrement des messages avec la clé privée locale
-        const decryptedMessages = await Promise.all(
-          encryptedMessages.map(async (m) => {
-            try {
-              const text = m.expediteurId === user.id
-                ? m.contenu
-                : await decryptMessage(privateKey, m.contenu);
-              return { ...m, contenu: text };
-            } catch (e) {
-              return { ...m, contenu: '[Message chiffré illisible]' };
-            }
-          })
-        );
-        setMessages(decryptedMessages);
+        const result = await loadDecryptedMessages(activeId);
+        if (active) setMessages(result);
       } catch (err) {
         if (active) setError(err.message);
       }
@@ -88,7 +92,7 @@ export default function Messaging({ user }) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [activeId, privateKey, user.id]);
+  }, [activeId, keysVersion]);
 
   const handleSearch = async (e) => {
     e.preventDefault();
@@ -127,31 +131,9 @@ export default function Messaging({ user }) {
     if (!activeId || !draft.trim()) return;
     setError('');
     try {
-      const activeConv = conversations.find(c => c.id === activeId);
-      const recipientId = activeConv.correspondantId;
-
-      // 1. Récupération de la clé publique du destinataire
-      const { publicKey } = await getUserPublicKey(recipientId);
-      if (!publicKey) throw new Error('Le destinataire n\'a pas de clé publique configurée.');
-
-      // 2. Chiffrement du message
-      const encryptedText = await encryptMessage(publicKey, draft);
-
-      // 3. Envoi du texte chiffré
-      await sendConversationMessage(activeId, encryptedText);
+      await sendEncryptedMessage(activeId, draft.trim());
       setDraft('');
-
-      // Rafraîchissement immédiat
-      const messagesData = await getConversationMessages(activeId);
-      const decrypted = await Promise.all(
-        messagesData.map(async (m) => {
-          try {
-            const text = m.expediteurId === user.id ? draft : await decryptMessage(privateKey, m.contenu);
-            return { ...m, contenu: text };
-          } catch { return m; }
-        })
-      );
-      setMessages(decrypted);
+      setMessages(await loadDecryptedMessages(activeId));
       await loadConversations();
     } catch (sendError) {
       setError(sendError.message);
@@ -164,10 +146,42 @@ export default function Messaging({ user }) {
       <div className="ux-pagehead messaging-heading">
         <div>
           <h1>Messagerie</h1>
-          <p className="ux-muted">Échangez avec les prestataires et les autres utilisateurs.</p>
+          <p className="ux-muted">Vos messages sont chiffrés de bout en bout : BridgeEvent ne peut pas les lire.</p>
         </div>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
+
+      {e2e?.canReadHistory && (
+        <section className="ux-panel messaging-recovery" aria-labelledby="transfer-title">
+          <h2 id="transfer-title">Lire vos anciens messages sur un autre appareil</h2>
+          {transferCode ? <>
+            <p>Saisissez ce code dans la messagerie de votre nouvel appareil. Il est valable 15 minutes et ne sert qu’une fois.</p>
+            <p className="messaging-recovery-code">{transferCode}</p>
+          </> : <p>Générez un code ici, puis saisissez-le sur le nouvel appareil.</p>}
+          <button className="button" type="button" onClick={generateTransferCode}>
+            {transferCode ? 'Générer un nouveau code' : 'Générer un code'}
+          </button>
+        </section>
+      )}
+
+      {e2e && !e2e.canReadHistory && (
+        <form className="ux-panel messaging-recovery" onSubmit={unlockHistory}>
+          <label htmlFor="transfer-code-input">Pour lire vos anciens messages sur cet appareil, générez un code dans la messagerie d’un appareil où vous êtes déjà connecté, puis saisissez-le ici</label>
+          <div className="search-group">
+            <input
+              id="transfer-code-input"
+              type="text"
+              autoComplete="off"
+              spellCheck="false"
+              value={transferInput}
+              onChange={(event) => setTransferInput(event.target.value)}
+              placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"
+              required
+            />
+            <button className="button button-primary" type="submit">Déverrouiller</button>
+          </div>
+        </form>
+      )}
 
       <form className="message-start-form ux-panel" onSubmit={handleSearch}>
         <label htmlFor="message-search">Rechercher un utilisateur</label>

@@ -156,11 +156,32 @@ CREATE TABLE IF NOT EXISTS message (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   conversation_id INTEGER NOT NULL,
   expediteur_id INTEGER NOT NULL,
-  contenu TEXT NOT NULL CHECK (LENGTH(TRIM(contenu)) BETWEEN 1 AND 4000),
+  contenu TEXT NOT NULL CHECK (LENGTH(contenu) BETWEEN 1 AND 100000),
   date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   lu_le TEXT,
   FOREIGN KEY (conversation_id) REFERENCES conversation(id) ON DELETE CASCADE,
   FOREIGN KEY (expediteur_id) REFERENCES utilisateur(id) ON DELETE CASCADE
+);
+
+-- Messagerie chiffrée de bout en bout : une clé publique par appareil, et une clé
+-- d'historique par compte. Sa partie privée ne passe par le serveur que pendant un transfert
+-- vers un nouvel appareil (15 min), chiffrée par un code que le serveur ne connaît pas.
+CREATE TABLE IF NOT EXISTS cle_appareil (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  utilisateur_id INTEGER NOT NULL,
+  cle_publique TEXT NOT NULL,
+  date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (utilisateur_id) REFERENCES utilisateur(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS cle_appareil_utilisateur_idx ON cle_appareil (utilisateur_id);
+
+CREATE TABLE IF NOT EXISTS cle_historique (
+  utilisateur_id INTEGER PRIMARY KEY,
+  cle_publique TEXT NOT NULL,
+  transfert_chiffre TEXT,
+  transfert_expire_le TEXT,
+  date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (utilisateur_id) REFERENCES utilisateur(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS support_ticket (

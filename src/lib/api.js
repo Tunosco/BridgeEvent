@@ -291,24 +291,36 @@ export function sendConversationMessage(conversationId, contenu) {
   });
 }
 
+export function getConversationKeys(conversationId) {
+  return request(`/me/conversations/${conversationId}/keys`, { headers: authHeaders() });
+}
+
+export function getE2eState() {
+  return request('/me/e2e', { headers: authHeaders() });
+}
+
+export function registerE2eDevice(publicKey) {
+  return request('/me/e2e/devices', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ publicKey }) });
+}
+
+export function saveE2eHistoryKey(publicKey) {
+  return request('/me/e2e/history-key', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ publicKey }) });
+}
+
+export function createE2eTransfer(encryptedPrivateKey) {
+  return request('/me/e2e/transfer', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ encryptedPrivateKey }) });
+}
+
+export function getE2eTransfer() {
+  return request('/me/e2e/transfer', { headers: authHeaders() });
+}
+
+export function deleteE2eTransfer() {
+  return request('/me/e2e/transfer', { method: 'DELETE', headers: authHeaders() });
+}
+
 export function searchUsers(query) {
   return request(`/users/search?q=${encodeURIComponent(query)}`, { headers: authHeaders() });
-}
-
-export function getUserPublicKey(userId) {
-  return request(`/users/${userId}/public-key`, { headers: authHeaders() });
-}
-
-export function updateMyPublicKey(publicKey) {
-  return request('/me/public-key', {
-    method: 'PUT',
-    headers: authHeaders(),
-    body: JSON.stringify({ publicKey }),
-  });
-}
-
-export function getMyPublicKey() {
-  return request('/me/public-key', { headers: authHeaders() });
 }
 
 export function getSupportOptions() {

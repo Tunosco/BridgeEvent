@@ -132,8 +132,25 @@ export async function initializeDatabase() {
 			WHERE EXISTS (SELECT 1 FROM prestataire WHERE prestataire.utilisateur_id = utilisateur.id)
 			AND NOT EXISTS (SELECT 1 FROM client WHERE client.utilisateur_id = utilisateur.id)`);
 	}
-	if (!userColumns.includes('public_key')) {
-		sqlite.exec('ALTER TABLE utilisateur ADD COLUMN public_key TEXT');
+	// Un message chiffré (enveloppe JSON) dépasse l'ancienne limite de 4 000 caractères.
+	const messageTable = sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'message'").get();
+	if (messageTable.sql.includes('BETWEEN 1 AND 4000')) {
+		sqlite.transaction(() => {
+			sqlite.exec(`CREATE TABLE message_e2e (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				conversation_id INTEGER NOT NULL,
+				expediteur_id INTEGER NOT NULL,
+				contenu TEXT NOT NULL CHECK (LENGTH(contenu) BETWEEN 1 AND 100000),
+				date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				lu_le TEXT,
+				FOREIGN KEY (conversation_id) REFERENCES conversation(id) ON DELETE CASCADE,
+				FOREIGN KEY (expediteur_id) REFERENCES utilisateur(id) ON DELETE CASCADE
+			)`);
+			sqlite.exec(`INSERT INTO message_e2e (id, conversation_id, expediteur_id, contenu, date_creation, lu_le)
+				SELECT id, conversation_id, expediteur_id, contenu, date_creation, lu_le FROM message`);
+			sqlite.exec('DROP TABLE message');
+			sqlite.exec('ALTER TABLE message_e2e RENAME TO message');
+		})();
 	}
 	if (!userColumns.includes('is_admin')) {
 		sqlite.exec('ALTER TABLE utilisateur ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1))');

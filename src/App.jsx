@@ -17,6 +17,7 @@ const ProviderSpace = lazy(() => import('./components/ProviderSpace'));
 const Messaging = lazy(() => import('./components/Messaging'));
 const SubscriptionPlans = lazy(() => import('./components/SubscriptionPlans'));
 import { completeEmailChange, completeEmailConfirmation, completeGoogleAuth, getCurrentUser, getMyEvents } from './lib/api';
+import { ensureE2eKeys } from './lib/e2e';
 import ClientEmptyState from './components/ClientEmptyState';
 import { LanguageProvider, translate } from './lib/i18n';
 import CookieConsent, { STORAGE_KEY as COOKIE_PREFERENCES_KEY } from './components/CookieConsent';
@@ -220,6 +221,11 @@ export default function App() {
       if (!currentUser && window.location.pathname === '/parametres') setPage('home');
     });
   }, []);
+
+  // Crée les clés de messagerie de l'appareil dès la connexion, pour pouvoir recevoir des messages chiffrés.
+  useEffect(() => {
+    if (user?.id) ensureE2eKeys(user.id).catch((error) => console.warn('[e2e]', error.message));
+  }, [user?.id]);
 
   useEffect(() => {
     ['token', 'theme', 'text_size', 'bank_details', 'notifications'].forEach((suffix) => {

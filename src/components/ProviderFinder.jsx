@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { createConversation, favoriteProvider, searchProviders, sendConversationMessage, suggestProviderFilters, unfavoriteProvider } from '../lib/api';
+import { createConversation, favoriteProvider, searchProviders, suggestProviderFilters, unfavoriteProvider } from '../lib/api';
+import { sendEncryptedMessage } from '../lib/e2e';
 import { formatDate } from '../lib/dateFormat';
 import { useTranslation } from '../lib/i18n';
 import DateInput from './DateInput';
@@ -133,7 +134,7 @@ export default function ProviderFinder({
         activeFilters.maxBudget ? `${translateText('Budget maximum')} : ${Number(activeFilters.maxBudget).toLocaleString(locale)} €` : '',
         quoteMessage.trim(),
       ].filter(Boolean).join('\n');
-      await sendConversationMessage(conversation.id, message);
+      await sendEncryptedMessage(conversation.id, message);
       setQuoteStatus('Votre demande a été envoyée dans la messagerie. La date choisie y figure.');
       setQuoteMessage('');
     } catch (quoteError) {
