@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS utilisateur (
 
 CREATE TABLE IF NOT EXISTS client (
   utilisateur_id INTEGER PRIMARY KEY,
+  -- Identifiants de src/config/subscription-plans.js ; aucun paiement n'est encore branché.
+  formule_abonnement TEXT NOT NULL DEFAULT 'decouverte' CHECK (formule_abonnement IN ('decouverte', 'essentiel', 'serenite')),
   FOREIGN KEY (utilisateur_id) REFERENCES utilisateur(id) ON DELETE CASCADE
 );
 

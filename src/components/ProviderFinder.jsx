@@ -5,7 +5,10 @@ import { formatDate } from '../lib/dateFormat';
 import { useTranslation } from '../lib/i18n';
 import DateInput from './DateInput';
 
-function providerInitials(provider) {
+// Même liste que PROVIDER_CATEGORIES dans server/ai/provider-search.js : les deux doivent rester alignées.
+export const PROVIDER_CATEGORIES = ['Traiteur', 'Photographie', 'Décoration', 'Musique', 'Lieu de réception', 'Animateur', 'Organisation', 'Location de mobilier'];
+
+export function providerInitials(provider) {
   return provider.raisonSociale
     .split(/\s+/)
     .slice(0, 2)
@@ -199,7 +202,7 @@ export default function ProviderFinder({
           <label>{translateText('Nom ou mot-clé')}<input type="search" value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} placeholder={translateText('Ex. fleurs, sonorisation…')} /></label>
           <label>{translateText('Prestation')}<select value={filters.category} onChange={(event) => setFilters({ ...filters, category: event.target.value })}>
             <option value="">{translateText('Toutes les catégories')}</option>
-            {['Traiteur', 'Photographie', 'Décoration', 'Musique', 'Lieu de réception', 'Animateur', 'Organisation', 'Location de mobilier'].map((category) => (
+            {PROVIDER_CATEGORIES.map((category) => (
               <option key={category} value={category}>{translateText(category)}</option>
             ))}
           </select></label>

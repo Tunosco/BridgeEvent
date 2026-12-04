@@ -15,6 +15,7 @@ export const SUBSCRIPTION_PLANS = {
           { label: 'Recherche de prestataires et favoris', disponible: true },
           { label: 'Création et suivi de vos événements', disponible: true },
           { label: 'Demandes de devis et messagerie chiffrée', disponible: true },
+          { label: 'Comparateur de prestataires avec score expliqué (budget, zone, disponibilités, avis)', disponible: true },
         ],
       },
       {
@@ -26,7 +27,8 @@ export const SUBSCRIPTION_PLANS = {
           { label: 'Tout le contenu de Découverte', disponible: true },
           { label: 'Plan de préparation et rétroplanning modifiables', disponible: false },
           { label: 'Tableau de bord du budget par catégorie', disponible: false },
-          { label: 'Comparateur de prestataires avec score expliqué', disponible: false },
+          { label: 'Comparateur avec IA : score expliqué incluant l’accord de style', disponible: true },
+          { label: 'Répartition du budget par prestation et ensembles de prestataires proposés par l’IA', disponible: true },
         ],
       },
       {

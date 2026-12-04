@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ProviderFinder from './ProviderFinder';
+import ProviderComparator from './ProviderComparator';
 import WorkspaceShell, { Icon } from './WorkspaceShell';
 import { createEvent, generateEventDraft, getEventTypes, getMyEvents, updateEvent, updateEventProviders } from '../lib/api';
 import { formatDate } from '../lib/dateFormat';
@@ -95,6 +96,7 @@ function EventSummary({ event, isPast = false, onManageProviders, onEdit, locale
 export default function MyEvents({ onBack, onFindProviders, onNavigateSection, user, language = 'fr', section = 'overview', openCreateInitially = false, initialDate = '', onCreateInitiallyHandled, onEventFormClosed, modalOnly = false }) {
   const { locale, translateText } = useTranslation();
   const monthFormatter = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' });
+  const hasPaidPlan = Boolean(user?.formuleAbonnement) && user.formuleAbonnement !== 'decouverte';
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -716,6 +718,15 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
             <label>{translateText('Budget prévisionnel (€)')}<input className="event-budget-input" name="budget" type="number" value={eventForm.budget} onChange={updateEventForm} onWheel={(event) => event.currentTarget.blur()} min="0" step="0.01" required placeholder={translateText('Ex. 5000')} /></label>
             <section className="event-provider-picker" aria-labelledby="event-provider-picker-title">
               <div><span className="summary-label">{translateText('Équipe du projet')}</span><h3 id="event-provider-picker-title">{translateText('Prestataires à associer')}</h3></div>
+              <ProviderComparator
+                event={eventForm}
+                isSubscribed={hasPaidPlan}
+                selectedIds={eventForm.prestatairesIds}
+                onSelectionChange={(prestatairesIds) => {
+                  setEventFormTouched(true);
+                  setEventForm((current) => ({ ...current, prestatairesIds }));
+                }}
+              />
               <ProviderFinder
                 selectionMode
                 selectedIds={eventForm.prestatairesIds}
@@ -742,6 +753,12 @@ export default function MyEvents({ onBack, onFindProviders, onNavigateSection, u
             <div><span className="kicker">{translateText('Prestataires associés')}</span><h2 id="manage-event-providers-title">{managingEvent.titre}</h2></div>
             <button className="event-form-close" type="button" aria-label={translateText('Fermer')} title={translateText('Fermer')} disabled={savingProviders} onClick={() => setManagingEvent(null)}>×</button>
           </div>
+          <ProviderComparator
+            event={{ ...managingEvent, dateDebut: managingEvent.dateEvenement || '', dateFin: managingEvent.dateFin || managingEvent.dateEvenement || '' }}
+            isSubscribed={hasPaidPlan}
+            selectedIds={selectedProviderIds}
+            onSelectionChange={setSelectedProviderIds}
+          />
           <ProviderFinder
             selectionMode
             selectedIds={selectedProviderIds}

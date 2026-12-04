@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "db:seed": "node server/seed.js",
-    "test": "node --test server/ai/ai.test.js server/ai/event-draft.test.js server/ai/provider-search.test.js src/config/subscription-plans.test.js src/lib/e2e-crypto.test.js",
+    "test": "node --test server/compatibility.test.js server/ai/ai.test.js server/ai/event-draft.test.js server/ai/provider-search.test.js src/config/subscription-plans.test.js src/lib/e2e-crypto.test.js",
     "start": "npm run build && node server/index.js"
   },
   "dependencies": {

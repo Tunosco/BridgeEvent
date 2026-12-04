@@ -163,6 +163,24 @@ export function suggestProviderFilters(demande) {
   });
 }
 
+// mode 'standard' (tous les clients) ou 'ia' (formules payantes) ; evenement = valeurs du formulaire, enregistré ou non.
+export function compareProviders({ evenement, categorie = '', budgetPrestation = '', mode = 'standard' }) {
+  return request('/me/providers/compatibility', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ evenement, categorie, budgetPrestation, mode }),
+  });
+}
+
+// Abonnés : répartition du budget et ensembles de prestataires proposés par l'IA.
+export function planEventProviders({ evenement, categories }) {
+  return request('/me/providers/event-plan', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ evenement, categories }),
+  });
+}
+
 export function updateEvent(eventId, payload) {
   return request(`/me/events/${eventId}`, { method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload) });
 }

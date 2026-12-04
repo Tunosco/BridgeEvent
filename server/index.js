@@ -10,6 +10,9 @@ import { db, initializeDatabase, isPostgres } from './db.js';
 import { runAi, AI_FALLBACK_MESSAGES } from './ai/index.js';
 import { createEventDraftSchema, EVENT_DRAFT_SYSTEM_PROMPT } from './ai/event-draft.js';
 import { PROVIDER_CATEGORIES, providerSearchSchema, PROVIDER_SEARCH_SYSTEM_PROMPT } from './ai/provider-search.js';
+import { createProviderStyleSchema, PROVIDER_STYLE_SYSTEM_PROMPT } from './ai/provider-style.js';
+import { scoreProvider, scoreSet, normalizeAllocation, STANDARD_WEIGHTS, AI_WEIGHTS } from './compatibility.js';
+import { createEventPlanSchema, keepValidSets, EVENT_PLAN_SYSTEM_PROMPT } from './ai/event-plan.js';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -241,7 +244,7 @@ async function getUserProfile(userId) {
   if (providerProfile) {
     await db.prepare("UPDATE utilisateur SET type_utilisateur = 'prestataire' WHERE id = ? AND type_utilisateur <> 'prestataire'").run(userId);
   }
-  const profile = await db.prepare('SELECT id, prenom, nom, email, telephone, code_postal AS "codePostal", ville, photo_url AS "photoUrl", type_utilisateur AS "typeUtilisateur", is_admin AS "isAdmin" FROM utilisateur WHERE id = ?').get(userId);
+  const profile = await db.prepare('SELECT id, prenom, nom, email, telephone, code_postal AS "codePostal", ville, photo_url AS "photoUrl", type_utilisateur AS "typeUtilisateur", is_admin AS "isAdmin", (SELECT formule_abonnement FROM client WHERE client.utilisateur_id = utilisateur.id) AS "formuleAbonnement" FROM utilisateur WHERE id = ?').get(userId);
   if (profile) profile.isAdmin = await isAdmin(userId);
   return profile;
 }
@@ -452,7 +455,7 @@ async function getProviders(search, userId, favoritesOnly = false, filters = {})
         SELECT 1 FROM prestation pr WHERE pr.prestataire_id = p.utilisateur_id AND pr.prix <= ?
       ))
       AND (? = '' OR NOT EXISTS (
-        SELECT 1 FROM disponibilite d WHERE d.prestataire_id = p.utilisateur_id
+        SELECT 1 FROM disponibilite d WHERE d.prestataire_id = p.utilisateur_id AND d.statut = 'indisponible'
           AND d.date_debut <= ? AND d.date_fin >= ?
       ))
     ORDER BY p.nom_entreprise COLLATE NOCASE LIMIT 50`).all(
@@ -521,6 +524,242 @@ app.post('/api/me/ai/provider-search', authUser, async (request, response) => {
     return response.status(status).json({ error: AI_FALLBACK_MESSAGES[result.reason] });
   }
   response.json({ filtres: result.data });
+});
+
+// Comparateur de prestataires pour un événement en cours de création ou déjà créé (les données viennent du formulaire).
+// mode 'standard' : score calculé sur 100 (budget, zone, disponibilités, avis), ouvert à tous les clients.
+// mode 'ia' : mêmes critères sur 80 + style sur 20 évalué par l'IA, réservé aux formules payantes.
+const AI_COMPARATOR_LIMIT = 10;
+const truncate = (text, length) => String(text || '').trim().slice(0, length);
+
+async function loadComparableProviders(start, end) {
+  const preferencesJoin = isPostgres
+    ? 'LEFT JOIN user_preferences prefs ON prefs.user_id::TEXT = u.supabase_auth_id'
+    : 'LEFT JOIN user_preferences prefs ON prefs.user_id = u.id';
+  // shortcut: charge toutes les fiches publiées en une fois ; paginer ou pré-filtrer en SQL au-delà de quelques milliers de prestataires.
+  const [providers, services, zones, periods, reviews] = await Promise.all([
+    db.prepare(`SELECT p.utilisateur_id AS "id", p.nom_entreprise AS "raisonSociale", p.description, p.photo_url AS "photoUrl",
+      p.adresse_postale AS "adressePostale", u.ville, cp.libelle AS "categoriePrincipale"
+      FROM prestataire p JOIN utilisateur u ON u.id = p.utilisateur_id
+      LEFT JOIN categorie_prestation cp ON cp.id = p.categorie_principale_id
+      ${preferencesJoin}
+      WHERE TRIM(COALESCE(p.nom_entreprise, '')) <> ''
+        AND COALESCE(prefs.provider_published, FALSE) = TRUE
+        AND COALESCE(prefs.provider_paused, FALSE) = FALSE`).all(),
+    db.prepare(`SELECT pr.prestataire_id AS "prestataireId", pr.titre, pr.description, pr.prix, c.libelle AS categorie
+      FROM prestation pr JOIN categorie_prestation c ON c.id = pr.categorie_id`).all(),
+    db.prepare('SELECT prestataire_id AS "prestataireId", libelle FROM zone_intervention').all(),
+    db.prepare(`SELECT prestataire_id AS "prestataireId", date_debut AS "dateDebut", date_fin AS "dateFin", statut
+      FROM disponibilite WHERE date_debut <= ? AND date_fin >= ?`).all(end, start),
+    db.prepare(`SELECT prestataire_id AS "prestataireId", COUNT(*) AS "nombre", AVG(note) AS "moyenne"
+      FROM avis_prestataire GROUP BY prestataire_id`).all(),
+  ]);
+  const byProvider = (rows) => rows.reduce((map, row) => map.set(Number(row.prestataireId), [...(map.get(Number(row.prestataireId)) || []), row]), new Map());
+  const servicesBy = byProvider(services);
+  const zonesBy = byProvider(zones);
+  const periodsBy = byProvider(periods);
+  const reviewsBy = byProvider(reviews);
+  return providers.map((provider) => {
+    const id = Number(provider.id);
+    const review = reviewsBy.get(id)?.[0];
+    return {
+      ...provider,
+      id,
+      prestations: servicesBy.get(id) || [],
+      zones: [...(zonesBy.get(id) || []).map((zone) => zone.libelle), provider.ville, provider.adressePostale].filter(Boolean),
+      disponibilites: periodsBy.get(id) || [],
+      nombreAvis: Number(review?.nombre || 0),
+      noteMoyenne: review ? Number(review.moyenne) : null,
+    };
+  });
+}
+
+app.post('/api/me/providers/compatibility', authUser, async (request, response) => {
+  const client = await db.prepare(`SELECT c.formule_abonnement AS "formule" FROM client c JOIN utilisateur u ON u.id = c.utilisateur_id
+    WHERE c.utilisateur_id = ? AND u.type_utilisateur = 'client'`).get(request.userId);
+  if (!client) return response.status(403).json({ error: 'Seul un client peut comparer des prestataires.' });
+  const mode = request.body?.mode === 'ia' ? 'ia' : 'standard';
+  if (mode === 'ia' && (client.formule || 'decouverte') === 'decouverte') {
+    return response.status(403).json({ error: 'Le comparateur avec IA est inclus dans les formules Essentiel et Sérénité.' });
+  }
+
+  const event = request.body?.evenement || {};
+  const start = String(event.dateDebut || '');
+  const end = String(event.dateFin || start);
+  if (start && (!isValidEventDate(start) || !isValidEventDate(end) || end < start)) {
+    return response.status(400).json({ error: 'Les dates de l’événement sont invalides.' });
+  }
+  const categorie = String(request.body?.categorie || '');
+  if (categorie && !PROVIDER_CATEGORIES.includes(categorie)) return response.status(400).json({ error: 'La prestation choisie est invalide.' });
+  const ownBudget = request.body?.budgetPrestation;
+  const budget = Number(ownBudget === '' || ownBudget === null || ownBudget === undefined ? event.budget : ownBudget);
+  if (!Number.isFinite(budget) || budget < 0) return response.status(400).json({ error: 'Indiquez le budget de l’événement pour lancer la comparaison.' });
+  const lieux = [event.lieu, ...(Array.isArray(event.lieuxSecondaires) ? event.lieuxSecondaires : [])]
+    .map((location) => truncate(location, 180)).filter(Boolean).slice(0, 9);
+
+  // Sans date, l'intervalle impossible ne charge aucune période (le critère est alors neutre).
+  const providers = (await loadComparableProviders(start || '9999-12-31', end || '0000-01-01'))
+    .filter((provider) => !categorie || provider.categoriePrincipale === categorie
+      || provider.prestations.some((service) => service.categorie === categorie));
+  const scoringEvent = { dateDebut: start, dateFin: end, lieux, budget };
+  const scored = (weights) => providers.map((provider) => {
+    const relevant = provider.prestations.filter((service) => !categorie || service.categorie === categorie);
+    const prices = relevant.filter((service) => service.prix !== null).map((service) => Number(service.prix)).filter(Number.isFinite);
+    return { provider, ...scoreProvider(scoringEvent, { ...provider, prix: prices.length ? Math.min(...prices) : null }, weights) };
+  }).sort((a, b) => b.score - a.score);
+  const toResult = ({ provider, score, criteres }) => ({
+    id: provider.id,
+    raisonSociale: provider.raisonSociale,
+    photoUrl: provider.photoUrl,
+    categories: [...new Set([provider.categoriePrincipale, ...provider.prestations.map((service) => service.categorie)].filter(Boolean))],
+    score,
+    criteres,
+  });
+  const base = { mode, budgetUtilise: budget, categorie, styleEvenement: null, avertissement: null };
+
+  if (mode === 'standard') return response.json({ ...base, resultats: scored(STANDARD_WEIGHTS).slice(0, 20).map(toResult) });
+
+  // L'IA ne reçoit que des textes publics des fiches et la description de l'événement (aucun nom, e-mail ni téléphone de client).
+  const candidates = scored(AI_WEIGHTS).slice(0, AI_COMPARATOR_LIMIT);
+  if (!candidates.length) return response.json({ ...base, resultats: [] });
+  const eventType = await db.prepare('SELECT libelle FROM type_evenement WHERE id = ?').get(Number(event.typeEvenementId));
+  const result = await runAi({
+    userId: request.userId,
+    feature: 'provider_compatibility',
+    schema: createProviderStyleSchema(candidates.map(({ provider }) => provider.id)),
+    system: PROVIDER_STYLE_SYSTEM_PROMPT,
+    input: {
+      evenement: { type: eventType?.libelle || '', description: truncate(event.description, 2000), nombreInvites: Number(event.nombreInvites) || null },
+      prestataires: candidates.map(({ provider }) => ({
+        id: provider.id,
+        nom: provider.raisonSociale,
+        description: truncate(provider.description, 800),
+        prestations: provider.prestations.slice(0, 8).map((service) => ({ categorie: service.categorie, titre: truncate(service.titre, 120), description: truncate(service.description, 250) })),
+      })),
+    },
+  });
+  if (!result.ok) {
+    // Sans IA, on renvoie le comparateur classique plutôt qu'un score incomplet.
+    return response.json({
+      ...base,
+      mode: 'standard',
+      avertissement: `${AI_FALLBACK_MESSAGES[result.reason]} Le score ci-dessous est celui du comparateur classique, sans le style.`,
+      resultats: scored(STANDARD_WEIGHTS).slice(0, 20).map(toResult),
+    });
+  }
+  const styles = new Map(result.data.prestataires.map((item) => [item.id, item]));
+  const resultats = candidates.map((candidate) => {
+    const style = styles.get(candidate.provider.id);
+    const critere = style
+      ? { points: style.points, max: AI_WEIGHTS.style, explication: style.explication }
+      : { points: AI_WEIGHTS.style / 2, max: AI_WEIGHTS.style, explication: 'Style non évalué par l’IA pour cette fiche : note neutre.' };
+    const criteres = { ...candidate.criteres, style: critere };
+    return { ...candidate, criteres, score: Math.round(Object.values(criteres).reduce((sum, item) => sum + item.points, 0)) };
+  }).sort((a, b) => b.score - a.score);
+  response.json({ ...base, styleEvenement: result.data.styleEvenement, resultats: resultats.map(toResult) });
+});
+
+// Abonnés : l'IA répartit le budget entre les prestations voulues et compose jusqu'à 3 ensembles de prestataires.
+// Chaque ensemble reçoit le même barème /100 que le comparateur IA : moyenne des membres (budget jugé sur le montant alloué) + style de l'ensemble.
+const PLAN_CANDIDATES_PER_CATEGORY = 5;
+const PLAN_WEIGHTS_WITHOUT_BUDGET = { budget: 0, zone: AI_WEIGHTS.zone, disponibilite: AI_WEIGHTS.disponibilite, avis: AI_WEIGHTS.avis };
+
+function startingPrice(provider, categorie) {
+  const prices = provider.prestations
+    .filter((service) => service.categorie === categorie && service.prix !== null)
+    .map((service) => Number(service.prix)).filter(Number.isFinite);
+  return prices.length ? Math.min(...prices) : null;
+}
+
+app.post('/api/me/providers/event-plan', authUser, async (request, response) => {
+  const client = await db.prepare(`SELECT c.formule_abonnement AS "formule" FROM client c JOIN utilisateur u ON u.id = c.utilisateur_id
+    WHERE c.utilisateur_id = ? AND u.type_utilisateur = 'client'`).get(request.userId);
+  if (!client) return response.status(403).json({ error: 'Seul un client peut préparer la répartition de son budget.' });
+  if ((client.formule || 'decouverte') === 'decouverte') {
+    return response.status(403).json({ error: 'La répartition du budget et les ensembles de prestataires sont inclus dans les formules Essentiel et Sérénité.' });
+  }
+  const event = request.body?.evenement || {};
+  const start = String(event.dateDebut || '');
+  const end = String(event.dateFin || start);
+  if (start && (!isValidEventDate(start) || !isValidEventDate(end) || end < start)) {
+    return response.status(400).json({ error: 'Les dates de l’événement sont invalides.' });
+  }
+  const budget = Number(event.budget);
+  if (event.budget === '' || event.budget === null || !Number.isFinite(budget) || budget <= 0) {
+    return response.status(400).json({ error: 'Indiquez le budget de l’événement pour le répartir.' });
+  }
+  const categories = Array.isArray(request.body?.categories) ? [...new Set(request.body.categories.map(String))] : [];
+  if (!categories.length || categories.some((category) => !PROVIDER_CATEGORIES.includes(category))) {
+    return response.status(400).json({ error: 'Choisissez au moins une prestation dans la liste.' });
+  }
+  const lieux = [event.lieu, ...(Array.isArray(event.lieuxSecondaires) ? event.lieuxSecondaires : [])]
+    .map((location) => truncate(location, 180)).filter(Boolean).slice(0, 9);
+  const scoringEvent = { dateDebut: start, dateFin: end, lieux, budget };
+
+  // Candidats : les mieux placés sur zone, disponibilités et avis (le budget dépend de la répartition, encore inconnue).
+  const providers = await loadComparableProviders(start || '9999-12-31', end || '0000-01-01');
+  const providersById = new Map(providers.map((provider) => [provider.id, provider]));
+  const candidates = Object.fromEntries(categories.map((category) => [category, providers
+    .filter((provider) => provider.categoriePrincipale === category || provider.prestations.some((service) => service.categorie === category))
+    .map((provider) => ({ provider, prix: startingPrice(provider, category), ...scoreProvider(scoringEvent, { ...provider, prix: null }, PLAN_WEIGHTS_WITHOUT_BUDGET) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, PLAN_CANDIDATES_PER_CATEGORY)]));
+  const candidatesByCategory = new Map(categories.filter((category) => candidates[category].length)
+    .map((category) => [category, new Set(candidates[category].map(({ provider }) => provider.id))]));
+
+  const eventType = await db.prepare('SELECT libelle FROM type_evenement WHERE id = ?').get(Number(event.typeEvenementId));
+  // Même minimisation que le comparateur IA : textes publics des fiches et description de l'événement, rien d'identifiant sur le client.
+  const result = await runAi({
+    userId: request.userId,
+    feature: 'event_plan',
+    schema: createEventPlanSchema(categories),
+    system: EVENT_PLAN_SYSTEM_PROMPT,
+    input: {
+      evenement: { type: eventType?.libelle || '', description: truncate(event.description, 2000), nombreInvites: Number(event.nombreInvites) || null, budgetTotal: Math.round(budget) },
+      prestations: categories,
+      candidats: Object.fromEntries(categories.map((category) => [category, candidates[category].map(({ provider, prix, score }) => ({
+        id: provider.id,
+        nom: provider.raisonSociale,
+        description: truncate(provider.description, 500),
+        prestations: provider.prestations.filter((service) => service.categorie === category).slice(0, 4).map((service) => truncate(service.titre, 120)),
+        tarifDepart: prix,
+        scoreSur55: score,
+      }))])),
+    },
+  });
+  if (!result.ok) {
+    const status = result.reason === 'limite' ? 429 : result.reason === 'invalide' ? 422 : 503;
+    return response.status(status).json({ error: AI_FALLBACK_MESSAGES[result.reason] });
+  }
+
+  const { items: repartition, ajustee } = normalizeAllocation(result.data.repartition, budget);
+  const allocation = new Map(repartition.map((item) => [item.categorie, item.montant]));
+  const weightsWithoutStyle = { budget: AI_WEIGHTS.budget, zone: AI_WEIGHTS.zone, disponibilite: AI_WEIGHTS.disponibilite, avis: AI_WEIGHTS.avis };
+  const proposed = result.data.ensembles;
+  const ensembles = keepValidSets(proposed, candidatesByCategory).map((set) => {
+    const slots = set.membres.map(({ categorie, prestataireId }) => {
+      const provider = providersById.get(prestataireId);
+      const scored = scoreProvider({ ...scoringEvent, budget: allocation.get(categorie) }, { ...provider, prix: startingPrice(provider, categorie) }, weightsWithoutStyle);
+      return { membre: `${categorie} · ${provider.raisonSociale}`, criteres: scored.criteres, categorie, provider };
+    });
+    const criteres = { ...scoreSet(slots), style: { points: set.stylePoints, max: AI_WEIGHTS.style, explication: set.explicationStyle } };
+    const prices = slots.map((slot) => startingPrice(slot.provider, slot.categorie));
+    return {
+      nom: set.nom,
+      score: Math.round(Object.values(criteres).reduce((sum, item) => sum + item.points, 0)),
+      criteres,
+      membres: slots.map((slot, index) => ({ categorie: slot.categorie, id: slot.provider.id, raisonSociale: slot.provider.raisonSociale, tarifDepart: prices[index], montantAlloue: allocation.get(slot.categorie) })),
+      // Total connu seulement si chaque membre a publié un tarif.
+      totalTarifsDepart: prices.every((price) => price !== null) ? prices.reduce((sum, price) => sum + price, 0) : null,
+    };
+  }).sort((a, b) => b.score - a.score);
+
+  const notes = [];
+  if (ajustee) notes.push('Les montants proposés par l’IA ne totalisaient pas exactement votre budget : ils ont été ajustés proportionnellement.');
+  const missing = categories.filter((category) => !candidatesByCategory.has(category));
+  if (missing.length) notes.push(`Aucun prestataire publié pour : ${missing.join(', ')}. Ces prestations ont un budget mais ne figurent pas dans les ensembles.`);
+  if (proposed.length > ensembles.length) notes.push(`${proposed.length - ensembles.length} ensemble(s) proposé(s) par l’IA ont été écartés car ils ne couvraient pas chaque prestation avec un candidat valide.`);
+  response.json({ budget: Math.round(budget), explicationRepartition: result.data.explicationRepartition, repartition, ensembles, notes });
 });
 
 app.get('/api/providers', async (request, response) => {

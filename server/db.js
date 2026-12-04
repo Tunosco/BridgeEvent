@@ -212,6 +212,9 @@ export async function initializeDatabase() {
 		if (!providerColumns.includes(column)) sqlite.exec(`ALTER TABLE prestataire ADD COLUMN ${column} TEXT`);
 	}
 	if (!providerColumns.includes('categorie_principale_id')) sqlite.exec('ALTER TABLE prestataire ADD COLUMN categorie_principale_id INTEGER');
+	if (!sqlite.prepare('PRAGMA table_info(client)').all().some((column) => column.name === 'formule_abonnement')) {
+		sqlite.exec("ALTER TABLE client ADD COLUMN formule_abonnement TEXT NOT NULL DEFAULT 'decouverte' CHECK (formule_abonnement IN ('decouverte', 'essentiel', 'serenite'))");
+	}
 	sqlite.exec(`INSERT OR IGNORE INTO user_preferences (user_id)
 		SELECT id FROM utilisateur`);
 	sqlite.exec(`UPDATE user_preferences SET provider_published = 1
