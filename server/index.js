@@ -2361,12 +2361,12 @@ app.post('/api/me/conversations', authUser, async (request, response) => {
   }
 
   const result = await db.transaction(async () => {
-    let conversationId = await db.prepare(`
+    let conversationId = (await db.prepare(`
       SELECT c.id FROM conversation c
       JOIN conversation_participant cp1 ON cp1.conversation_id = c.id
       JOIN conversation_participant cp2 ON cp2.conversation_id = c.id
       WHERE cp1.utilisateur_id = ? AND cp2.utilisateur_id = ?
-    `).get(request.userId, targetUserId);
+    `).get(request.userId, targetUserId))?.id;
 
     if (!conversationId) {
       const conv = await db.prepare('INSERT INTO conversation (date_creation) VALUES (CURRENT_TIMESTAMP) RETURNING id').get();
@@ -2377,7 +2377,7 @@ app.post('/api/me/conversations', authUser, async (request, response) => {
     return conversationId;
   })();
 
-  response.status(201).json({ id: result });
+  response.status(201).json({ id: Number(result) });
 });
 
 app.get('/api/me/conversations/:conversationId/messages', authUser, async (request, response) => {

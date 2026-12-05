@@ -174,13 +174,24 @@ export async function initializeDatabase() {
 			FOREIGN KEY (utilisateur_id) REFERENCES utilisateur(id) ON DELETE CASCADE
 		)`);
 
-		sqlite.exec(`INSERT INTO conversation_participant (conversation_id, utilisateur_id)
+		sqlite.exec(`INSERT OR IGNORE INTO conversation_participant (conversation_id, utilisateur_id)
 			SELECT id, client_id FROM conversation`);
-		sqlite.exec(`INSERT INTO conversation_participant (conversation_id, utilisateur_id)
+		sqlite.exec(`INSERT OR IGNORE INTO conversation_participant (conversation_id, utilisateur_id)
 			SELECT id, prestataire_id FROM conversation`);
 
-		// Note: On ne peut pas supprimer les colonnes client_id/prestataire_id facilement en SQLite sans recréer la table,
-		// mais on va ignorer ces colonnes dans le code et utiliser conversation_participant.
+		// client_id/prestataire_id NOT NULL bloquaient toute nouvelle conversation : on recrée la table sans eux.
+		// Clés étrangères coupées pendant l'opération, sinon DROP TABLE supprimerait messages et participants en cascade.
+		sqlite.pragma('foreign_keys = OFF');
+		sqlite.transaction(() => {
+			sqlite.exec(`CREATE TABLE conversation_v2 (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+			)`);
+			sqlite.exec('INSERT INTO conversation_v2 (id, date_creation) SELECT id, date_creation FROM conversation');
+			sqlite.exec('DROP TABLE conversation');
+			sqlite.exec('ALTER TABLE conversation_v2 RENAME TO conversation');
+		})();
+		sqlite.pragma('foreign_keys = ON');
 	}
 
 	const duplicateTelephone = sqlite.prepare(`SELECT 1 FROM utilisateur
