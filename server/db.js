@@ -193,6 +193,18 @@ export async function initializeDatabase() {
 		})();
 		sqlite.pragma('foreign_keys = ON');
 	}
+	if (!sqlite.prepare('PRAGMA table_info(conversation)').all().some((column) => column.name === 'nom')) {
+		sqlite.exec('ALTER TABLE conversation ADD COLUMN nom TEXT');
+	}
+	sqlite.exec(`CREATE TABLE IF NOT EXISTS blocage_utilisateur (
+		bloqueur_id INTEGER NOT NULL,
+		bloque_id INTEGER NOT NULL,
+		date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (bloqueur_id, bloque_id),
+		CHECK (bloqueur_id <> bloque_id),
+		FOREIGN KEY (bloqueur_id) REFERENCES utilisateur(id) ON DELETE CASCADE,
+		FOREIGN KEY (bloque_id) REFERENCES utilisateur(id) ON DELETE CASCADE
+	)`);
 
 	const duplicateTelephone = sqlite.prepare(`SELECT 1 FROM utilisateur
 		WHERE telephone IS NOT NULL GROUP BY telephone HAVING COUNT(*) > 1 LIMIT 1`).get();

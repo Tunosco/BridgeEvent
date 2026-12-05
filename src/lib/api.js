@@ -301,6 +301,22 @@ export function createConversation(targetUserId) {
   });
 }
 
+export function createGroupConversation(nom, participantIds) {
+  return request('/me/conversations', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ nom, participantIds }),
+  });
+}
+
+export function leaveGroupConversation(conversationId) {
+  return request(`/me/conversations/${conversationId}/participation`, { method: 'DELETE', headers: authHeaders() });
+}
+
+export function setUserBlocked(userId, blocked) {
+  return request(`/me/blocks/${userId}`, { method: blocked ? 'PUT' : 'DELETE', headers: authHeaders() });
+}
+
 export function getConversationMessages(conversationId) {
   return request(`/me/conversations/${conversationId}/messages`, { headers: authHeaders() });
 }
@@ -349,8 +365,8 @@ export function deleteE2eTransfer() {
   return request('/me/e2e/transfer', { method: 'DELETE', headers: authHeaders() });
 }
 
-export function searchUsers(query) {
-  return request(`/users/search?q=${encodeURIComponent(query)}`, { headers: authHeaders() });
+export function searchUsers(query, type = '') {
+  return request(`/users/search?q=${encodeURIComponent(query)}&type=${encodeURIComponent(type)}`, { headers: authHeaders() });
 }
 
 export function getSupportOptions() {

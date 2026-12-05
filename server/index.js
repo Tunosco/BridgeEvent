@@ -2315,8 +2315,10 @@ app.get('/api/users/search', authUser, async (request, response) => {
   const search = String(request.query.q || '').trim();
   if (search.length < 2) return response.status(400).json({ error: 'La recherche doit contenir au moins 2 caractères.' });
   const searchPattern = `%${search}%`;
+  const type = ['client', 'prestataire'].includes(request.query.type) ? request.query.type : '';
   const users = await db.prepare(`
     SELECT u.id, u.prenom, u.nom, u.type_utilisateur AS "typeUtilisateur",
+           COALESCE(p.photo_url, u.photo_url) AS "photoUrl",
            COALESCE(p.nom_entreprise, '') AS "raisonSociale",
            COALESCE((SELECT GROUP_CONCAT(DISTINCT c.libelle)
              FROM prestation pr
@@ -2325,59 +2327,136 @@ app.get('/api/users/search', authUser, async (request, response) => {
     FROM utilisateur u
     LEFT JOIN prestataire p ON p.utilisateur_id = u.id
     WHERE u.id <> ?
+      ${type ? 'AND u.type_utilisateur = ?' : ''}
+      AND NOT EXISTS (SELECT 1 FROM blocage_utilisateur b
+        WHERE (b.bloqueur_id = ? AND b.bloque_id = u.id) OR (b.bloque_id = ? AND b.bloqueur_id = u.id))
       AND (LOWER(u.prenom) LIKE LOWER(?) OR LOWER(u.nom) LIKE LOWER(?) OR LOWER(p.nom_entreprise) LIKE LOWER(?))
     ORDER BY u.nom COLLATE NOCASE LIMIT 20
-  `).all(request.userId, searchPattern, searchPattern, searchPattern);
-  response.json(users);
+  `).all(request.userId, ...(type ? [type] : []), request.userId, request.userId, searchPattern, searchPattern, searchPattern);
+  response.json(users.map((user) => ({ ...user, id: Number(user.id) })));
 });
+
+// Un blocage, dans un sens ou dans l'autre, empêche le contact direct.
+async function blockedBetween(userId, otherIds) {
+  if (!otherIds.length) return false;
+  const marks = otherIds.map(() => '?').join(',');
+  return Boolean(await db.prepare(`SELECT 1 FROM blocage_utilisateur
+    WHERE (bloqueur_id = ? AND bloque_id IN (${marks})) OR (bloque_id = ? AND bloqueur_id IN (${marks})) LIMIT 1`)
+    .get(userId, ...otherIds, userId, ...otherIds));
+}
 
 app.get('/api/me/conversations', authUser, async (request, response) => {
   if (!await isClient(request.userId) && !await isProvider(request.userId)) {
     return response.status(403).json({ error: 'Type de compte non autorisé.' });
   }
-  response.json(await db.prepare(`
-    SELECT c.id,
-           u.id AS "correspondantId",
-           CASE WHEN p.nom_entreprise IS NOT NULL THEN p.nom_entreprise ELSE TRIM(COALESCE(u.prenom, '') || ' ' || u.nom) END AS "correspondant",
+  const conversations = await db.prepare(`
+    SELECT c.id, c.nom,
            (SELECT m.contenu FROM message m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS "dernierMessage",
            (SELECT m.date_creation FROM message m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS "dateDernierMessage"
-    FROM conversation_participant cp1
-    JOIN conversation c ON cp1.conversation_id = c.id
-    JOIN conversation_participant cp2 ON cp2.conversation_id = c.id AND cp2.utilisateur_id <> cp1.utilisateur_id
-    JOIN utilisateur u ON cp2.utilisateur_id = u.id
-    LEFT JOIN prestataire p ON p.utilisateur_id = u.id
-    WHERE cp1.utilisateur_id = ?
+    FROM conversation_participant cp
+    JOIN conversation c ON cp.conversation_id = c.id
+    WHERE cp.utilisateur_id = ?
     ORDER BY COALESCE((SELECT MAX(m.id) FROM message m WHERE m.conversation_id = c.id), c.id) DESC
-  `).all(request.userId));
+  `).all(request.userId);
+  if (!conversations.length) return response.json([]);
+  const ids = conversations.map((conversation) => conversation.id);
+  const participants = await db.prepare(`
+    SELECT cp.conversation_id AS "conversationId", u.id, u.type_utilisateur AS "typeUtilisateur",
+           COALESCE(p.photo_url, u.photo_url) AS "photoUrl",
+           CASE WHEN p.nom_entreprise IS NOT NULL THEN p.nom_entreprise ELSE TRIM(COALESCE(u.prenom, '') || ' ' || u.nom) END AS nom,
+           COALESCE((SELECT GROUP_CONCAT(DISTINCT cat.libelle)
+             FROM prestation pr JOIN categorie_prestation cat ON cat.id = pr.categorie_id
+             WHERE pr.prestataire_id = u.id), '') AS categories
+    FROM conversation_participant cp
+    JOIN utilisateur u ON u.id = cp.utilisateur_id
+    LEFT JOIN prestataire p ON p.utilisateur_id = u.id
+    WHERE cp.conversation_id IN (${ids.map(() => '?').join(',')}) AND cp.utilisateur_id <> ?
+  `).all(...ids, request.userId);
+  const blocked = new Set((await db.prepare('SELECT bloque_id AS id FROM blocage_utilisateur WHERE bloqueur_id = ?')
+    .all(request.userId)).map((row) => Number(row.id)));
+  response.json(conversations.map((conversation) => {
+    const others = participants
+      .filter((participant) => Number(participant.conversationId) === Number(conversation.id))
+      .map(({ conversationId, ...participant }) => ({
+        ...participant, id: Number(participant.id), estBloque: blocked.has(Number(participant.id)),
+      }));
+    return {
+      id: Number(conversation.id),
+      estGroupe: conversation.nom != null,
+      correspondant: conversation.nom ?? others[0]?.nom ?? 'Utilisateur supprimé',
+      participants: others,
+      dernierMessage: conversation.dernierMessage,
+      dateDernierMessage: conversation.dateDernierMessage,
+    };
+  }));
 });
 
 app.post('/api/me/conversations', authUser, async (request, response) => {
-  const targetUserId = Number(request.body.targetUserId);
-  if (!Number.isInteger(targetUserId) || targetUserId === request.userId) {
+  const isGroup = Array.isArray(request.body.participantIds);
+  const targetIds = [...new Set((isGroup ? request.body.participantIds : [request.body.targetUserId]).map(Number))];
+  const groupName = typeof request.body.nom === 'string' ? request.body.nom.trim() : '';
+  if (!targetIds.length || targetIds.some((id) => !Number.isInteger(id) || id === request.userId)) {
     return response.status(400).json({ error: 'ID utilisateur cible invalide.' });
   }
-  if (!await db.prepare('SELECT id FROM utilisateur WHERE id = ?').get(targetUserId)) {
+  if (isGroup && (targetIds.length < 2 || targetIds.length > 30 || !groupName || groupName.length > 80)) {
+    return response.status(400).json({ error: 'Un groupe a besoin d’un nom (80 caractères max.) et de 2 à 30 participants en plus de vous.' });
+  }
+  const found = await db.prepare(`SELECT COUNT(*) AS total FROM utilisateur WHERE id IN (${targetIds.map(() => '?').join(',')})`)
+    .get(...targetIds);
+  if (Number(found.total) !== targetIds.length) {
     return response.status(404).json({ error: 'Utilisateur introuvable.' });
+  }
+  if (await blockedBetween(request.userId, targetIds)) {
+    return response.status(403).json({ error: 'Impossible de contacter cet utilisateur.' });
   }
 
   const result = await db.transaction(async () => {
-    let conversationId = (await db.prepare(`
+    let conversationId = isGroup ? null : (await db.prepare(`
       SELECT c.id FROM conversation c
       JOIN conversation_participant cp1 ON cp1.conversation_id = c.id
       JOIN conversation_participant cp2 ON cp2.conversation_id = c.id
-      WHERE cp1.utilisateur_id = ? AND cp2.utilisateur_id = ?
-    `).get(request.userId, targetUserId))?.id;
+      WHERE c.nom IS NULL AND cp1.utilisateur_id = ? AND cp2.utilisateur_id = ?
+    `).get(request.userId, targetIds[0]))?.id;
 
     if (!conversationId) {
-      const conv = await db.prepare('INSERT INTO conversation (date_creation) VALUES (CURRENT_TIMESTAMP) RETURNING id').get();
+      const conv = await db.prepare('INSERT INTO conversation (date_creation, nom) VALUES (CURRENT_TIMESTAMP, ?) RETURNING id')
+        .get(isGroup ? groupName : null);
       conversationId = conv.id;
-      await db.prepare('INSERT INTO conversation_participant (conversation_id, utilisateur_id) VALUES (?, ?)').run(conversationId, request.userId);
-      await db.prepare('INSERT INTO conversation_participant (conversation_id, utilisateur_id) VALUES (?, ?)').run(conversationId, targetUserId);
+      for (const userId of [request.userId, ...targetIds]) {
+        await db.prepare('INSERT INTO conversation_participant (conversation_id, utilisateur_id) VALUES (?, ?)').run(conversationId, userId);
+      }
     }
     return conversationId;
   })();
 
   response.status(201).json({ id: Number(result) });
+});
+
+app.delete('/api/me/conversations/:conversationId/participation', authUser, async (request, response) => {
+  const conversationId = Number(request.params.conversationId);
+  const group = await db.prepare(`SELECT 1 FROM conversation c JOIN conversation_participant cp ON cp.conversation_id = c.id
+    WHERE c.id = ? AND cp.utilisateur_id = ? AND c.nom IS NOT NULL`).get(conversationId, request.userId);
+  if (!group) return response.status(404).json({ error: 'Groupe introuvable.' });
+  await db.prepare('DELETE FROM conversation_participant WHERE conversation_id = ? AND utilisateur_id = ?').run(conversationId, request.userId);
+  await db.prepare(`DELETE FROM conversation WHERE id = ?
+    AND NOT EXISTS (SELECT 1 FROM conversation_participant WHERE conversation_id = ?)`).run(conversationId, conversationId);
+  response.status(204).end();
+});
+
+app.put('/api/me/blocks/:userId', authUser, async (request, response) => {
+  const blockedId = Number(request.params.userId);
+  if (!Number.isInteger(blockedId) || blockedId === request.userId
+    || !await db.prepare('SELECT id FROM utilisateur WHERE id = ?').get(blockedId)) {
+    return response.status(400).json({ error: 'Utilisateur invalide.' });
+  }
+  await db.prepare('INSERT OR IGNORE INTO blocage_utilisateur (bloqueur_id, bloque_id) VALUES (?, ?)').run(request.userId, blockedId);
+  response.status(204).end();
+});
+
+app.delete('/api/me/blocks/:userId', authUser, async (request, response) => {
+  await db.prepare('DELETE FROM blocage_utilisateur WHERE bloqueur_id = ? AND bloque_id = ?')
+    .run(request.userId, Number(request.params.userId));
+  response.status(204).end();
 });
 
 app.get('/api/me/conversations/:conversationId/messages', authUser, async (request, response) => {
@@ -2411,6 +2490,14 @@ app.post('/api/me/conversations/:conversationId/messages', authUser, async (requ
   `).get(conversationId, request.userId);
 
   if (!isParticipant) return response.status(403).json({ error: 'Accès non autorisé à cette conversation.' });
+  // En tête-à-tête, un blocage coupe l'échange ; dans un groupe, le message masqué côté client suffit.
+  const otherIds = (await db.prepare(`SELECT cp.utilisateur_id AS id FROM conversation_participant cp
+    JOIN conversation c ON c.id = cp.conversation_id
+    WHERE cp.conversation_id = ? AND cp.utilisateur_id <> ? AND c.nom IS NULL`).all(conversationId, request.userId))
+    .map((row) => Number(row.id));
+  if (await blockedBetween(request.userId, otherIds)) {
+    return response.status(403).json({ error: 'Vous ne pouvez plus écrire dans cette conversation.' });
+  }
 
   const message = await db.prepare(`INSERT INTO message (conversation_id, expediteur_id, contenu)
     VALUES (?, ?, ?) RETURNING id`).get(conversationId, request.userId, contenu);

@@ -2105,7 +2105,7 @@ button.primary,
   color: var(--ux-wine);
 }
 
-.ux-main .conversation-list button span,
+.ux-main .conversation-summary > span,
 .ux-main .conversation-list > p,
 .ux-main .conversation-panel {
   color: var(--ux-muted);
@@ -2154,6 +2154,308 @@ button.primary,
 
   .ux-main .conversation-panel {
     padding: 25px;
+  }
+}
+
+/* Messagerie : prestataire = carré plein, client = rond cerclé, groupe = carré cerclé. */
+.person-mark {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--ux-wine);
+  font: 500 12px var(--ux-sans);
+  letter-spacing: .5px;
+}
+
+.person-mark.is-provider {
+  background: var(--ux-wine);
+  color: #fff;
+}
+
+.person-mark.is-client {
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ux-wine);
+}
+
+.person-mark {
+  overflow: hidden;
+}
+
+.person-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Avec photo, le prestataire garde un cadre rouge vin plus épais pour rester reconnaissable. */
+.person-mark.is-provider:has(img) {
+  border-width: 2px;
+}
+
+.person-mark.is-group {
+  background: var(--ux-rose);
+  color: var(--ux-wine);
+}
+
+.conversation-members .person-mark {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+  vertical-align: middle;
+}
+
+.message-legend .person-mark {
+  width: 12px;
+  height: 12px;
+  margin-left: 12px;
+  vertical-align: middle;
+}
+
+.message-start-form {
+  display: grid;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.message-search-head,
+.message-filters,
+.message-group-actions,
+.conversation-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.message-type-filter {
+  display: inline-flex;
+  border: 1px solid var(--ux-line);
+}
+
+.ux-main .message-type-filter button {
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 0;
+  border-right: 1px solid var(--ux-line);
+  background: #fff;
+  color: var(--ux-text);
+  font: 13px var(--ux-sans);
+  cursor: pointer;
+}
+
+.ux-main .message-type-filter button:last-child {
+  border-right: 0;
+}
+
+.ux-main .message-type-filter button.is-active {
+  background: var(--ux-wine);
+  color: #fff;
+}
+
+.message-legend {
+  margin: 0;
+  color: var(--ux-muted);
+  font: 12px var(--ux-sans);
+}
+
+.message-category-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--ux-line);
+}
+
+.message-category-filter legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 4px;
+  color: var(--ux-text);
+  font: 500 12px var(--ux-sans);
+}
+
+.ux-main .message-category-filter label,
+.message-report-block {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 13px var(--ux-sans);
+}
+
+.ux-main .message-start-form .message-category-filter input,
+.message-report-block input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+}
+
+.search-results-list,
+.message-group-members {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ux-line);
+  list-style: none;
+}
+
+.person-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ux-line);
+}
+
+.person-label {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  color: var(--ux-text);
+  font: 14px var(--ux-sans);
+}
+
+.person-label small {
+  color: var(--ux-muted);
+  font-size: 12px;
+}
+
+.ux-main .message-start-form .person-row .button {
+  min-width: 190px;
+}
+
+.message-group-form,
+.message-report-form {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ux-line);
+}
+
+.message-report-form {
+  margin-top: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--ux-line);
+}
+
+.message-report-form label {
+  display: grid;
+  gap: 6px;
+  font: 500 12px var(--ux-sans);
+}
+
+.message-report-form select,
+.message-report-form textarea {
+  padding: 9px 11px;
+  border: 1px solid var(--ux-line);
+  font: 13px var(--ux-sans);
+}
+
+.message-group-members li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ux-line);
+  font: 13px var(--ux-sans);
+}
+
+.message-group-members li button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--ux-wine);
+  font: 12px var(--ux-sans);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.message-group-actions {
+  justify-content: flex-end;
+}
+
+.conversation-list button {
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+}
+
+.conversation-summary {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.conversation-head {
+  align-items: flex-start;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--ux-line);
+}
+
+.ux-main .conversation-head h2 {
+  padding-bottom: 4px;
+  border-bottom: 0;
+}
+
+.conversation-head p {
+  margin: 0;
+  font: 12px var(--ux-sans);
+}
+
+.conversation-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--ux-muted);
+}
+
+.conversation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ux-main .conversation-actions .button {
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid var(--ux-line);
+  background: #fff;
+  color: var(--ux-text);
+  font: 12px var(--ux-sans);
+}
+
+.message-sender {
+  color: var(--ux-wine);
+  font: 500 12px var(--ux-sans);
+}
+
+.conversation-blocked,
+.messaging-page .form-success {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--ux-muted);
+  font: 13px var(--ux-sans);
+}
+
+.messaging-page .form-success {
+  color: var(--ux-wine);
+}
+
+@media (max-width: 640px) {
+  .person-row {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+
+  .ux-main .message-start-form .person-row .button {
+    grid-column: 1 / -1;
+    min-width: 0;
   }
 }
 
